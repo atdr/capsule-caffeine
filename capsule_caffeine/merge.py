@@ -16,7 +16,6 @@ from .document import document
 from .promotions import LIMITED, load_range_map
 from .scrape import Pod, Range
 
-BOX_SUFFIX = re.compile(r"\b\d+\s*capsules?\s*box\b")
 NON_WORD = re.compile(r"[^\w+]+")
 
 log = logging.getLogger(__name__)
@@ -28,9 +27,8 @@ def id_base(pod_id: str) -> str:
 
 
 def pod_key(name: str) -> str:
-    """`Starbucks® Blonde Espresso Roast 50 Capsules Box` -> `starbucks blonde espresso roast`."""
-    name = BOX_SUFFIX.sub("", name.casefold())
-    return " ".join(NON_WORD.sub(" ", name).split())
+    """`Starbucks® Blonde Espresso Roast` -> `starbucks blonde espresso roast`."""
+    return " ".join(NON_WORD.sub(" ", name.casefold()).split())
 
 
 @dataclass
