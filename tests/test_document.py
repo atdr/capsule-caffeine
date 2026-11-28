@@ -1,7 +1,14 @@
 from urllib.parse import quote
 
 from capsule_caffeine.document import market_document
-from capsule_caffeine.merge import MergedPod, canonical_range, disagrees, merge_markets, pod_key
+from capsule_caffeine.merge import (
+    MergedPod,
+    canonical_range,
+    disagrees,
+    id_base,
+    merge_markets,
+    pod_key,
+)
 from capsule_caffeine.promotions import load_range_map
 from capsule_caffeine.scrape import Pod, Range, scrape_market
 from capsule_caffeine.validate import problems, schema_problems
@@ -9,10 +16,12 @@ from capsule_caffeine.validate import problems, schema_problems
 NOW = "2026-10-24T12:00:00Z"
 
 
-def pod(name, caffeine_mg=60, caffeine_range_mg=None):
+def pod(name, caffeine_mg=60, caffeine_range_mg=None, pod_id=None):
     slug = quote(name)
+    # By default each name has its own id base, so only a name can match it.
+    pod_id = pod_id or f"{name}.10"
     return Pod(
-        name, "1", caffeine_mg, f"https://x/{slug}.png", f"https://x/{slug}", caffeine_range_mg
+        name, pod_id, caffeine_mg, f"https://x/{slug}.png", f"https://x/{slug}", caffeine_range_mg
     )
 
 
@@ -104,6 +113,173 @@ def test_merge_markets():
     # Promotions are dropped, so a pod found only there goes under Limited Edition.
     assert set(pro) == {"Classics", "Odd One", "Limited Edition"}
     assert pro["Limited Edition"]["Amaretti"]["caffeine_mg"] == 1
+
+
+# Pairs from the 2026-11-16 build (#41): (line, tw name, tw id, sg name, sg id).
+NAMED_DIFFERENTLY = [
+    ("Original", "Ispirazione Arpeggio", "7928.80", "Arpeggio", "7928.60"),
+    (
+        "Original",
+        "Ispirazione Arpeggio Decaffeinato",
+        "7943.80",
+        "Arpeggio Decaffeinato",
+        "7943.60",
+    ),
+    ("Original", "Ispirazione Kazaar", "7972.80", "Kazaar", "7972.60"),
+    ("Original", "Ispirazione Livanto", "7979.80", "Livanto", "7979.60"),
+    ("Original", "Ispirazione Roma", "7985.80", "Roma", "7985.60"),
+    ("Original", "Ispirazione Venezia", "7986.80", "Venezia", "7986.60"),
+    ("Original", "Ispirazione Ristretto", "7987.80", "Ristretto", "7987.60"),
+    (
+        "Vertuo",
+        "Blueberry Cheesecake Flavoured (Vertuo)",
+        "7400.80",
+        "Vertuo Blueberry Cheesecake Flavoured",
+        "7400.60",
+    ),
+    (
+        "Vertuo",
+        "Crystal Spark Double Espresso",
+        "7429.80",
+        "Vertuo Crystal Spark Double Espresso",
+        "7429.60",
+    ),
+    (
+        "Vertuo",
+        "Festive Brownie Hazelnut",
+        "7200.80",
+        "Vertuo Hazelnut Brownie Flavoured",
+        "7200.60",
+    ),
+    ("Vertuo", "Nola Style Blend", "7073.10", "Blue Bottle NOLA Style Blend", "7073.60"),
+    ("Vertuo", "Carafe Pour-Over Style Intense", "7006.80", "Carafe Pour-Over Style", "7006.60"),
+]
+
+
+def merged_pods(doc, line):
+    return {name: entry for r in doc["lines"][line].values() for name, entry in r.items()}
+
+
+def test_id_base_drops_the_market_suffix():
+    assert id_base("7928.80") == id_base("7928.60") == "7928"
+    assert id_base("7073.10") == "7073"
+    assert id_base("7073") == "7073"
+
+
+def test_merge_matches_pods_named_differently_by_id_base():
+    markets = {"tw": {}, "sg": {}}
+    for line, tw_name, tw_id, sg_name, sg_id in NAMED_DIFFERENTLY:
+        markets["tw"].setdefault(line, [Range("r", "R")])[0].pods.append(
+            pod(tw_name, 77, pod_id=tw_id)
+        )
+        markets["sg"].setdefault(line, [Range("r", "R")])[0].pods.append(
+            pod(sg_name, None, pod_id=sg_id)
+        )
+
+    doc = merge_markets(markets, NOW, {"Original": {"r": "R"}, "Vertuo": {"r": "R"}})
+
+    assert schema_problems(doc) == []
+    for line, tw_name, _, _, _ in NAMED_DIFFERENTLY:
+        # One pod under the first market's name, with its figure, in both markets.
+        assert merged_pods(doc, line)[tw_name]["available_in"] == ["tw", "sg"]
+        assert merged_pods(doc, line)[tw_name]["caffeine_mg"] == 77
+    assert len(merged_pods(doc, "Original")) == 7
+    assert len(merged_pods(doc, "Vertuo")) == 5
+
+
+def test_merge_fills_a_missing_figure_through_the_id_base():
+    markets = {
+        "sg": {"Original": [Range("r", "R", [pod("Venezia", None, pod_id="7986.60")])]},
+        "tw": {"Original": [Range("r", "R", [pod("Ispirazione Venezia", 77, pod_id="7986.80")])]},
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    assert pods == {"Venezia": pods["Venezia"]}
+    assert pods["Venezia"]["caffeine_mg"] == 77
+    assert pods["Venezia"]["available_in"] == ["sg", "tw"]
+
+
+def test_merge_falls_back_to_the_name_when_id_bases_differ():
+    # The markets number these differently (#41).
+    markets = {
+        "tw": {
+            "Original": [Range("r", "R", [pod("Cape Town Lungo", pod_id="7887.80")])],
+            "Vertuo": [Range("r", "R", [pod("Stormio", pod_id="7088.80")])],
+        },
+        "sg": {
+            "Original": [Range("r", "R", [pod("Cape Town Lungo", pod_id="7948.60")])],
+            "Vertuo": [Range("r", "R", [pod("Stormio", pod_id="7040.60")])],
+        },
+    }
+
+    doc = merge_markets(markets, NOW, {"Original": {"r": "R"}, "Vertuo": {"r": "R"}})
+
+    assert merged_pods(doc, "Original")["Cape Town Lungo"]["available_in"] == ["tw", "sg"]
+    assert merged_pods(doc, "Vertuo")["Stormio"]["available_in"] == ["tw", "sg"]
+
+
+def test_merge_keeps_different_products_apart():
+    markets = {
+        "tw": {
+            "Original": [
+                Range("r", "R", [pod("Chiaro", pod_id="7001.80"), pod("Cosi", pod_id="7002.80")])
+            ],
+            "Vertuo": [Range("r", "R", [pod("Chiaro Vertuo", pod_id="7003.80")])],
+        },
+        "sg": {
+            "Original": [
+                # A different base and a different name: not the same product.
+                Range("r", "R", [pod("India", pod_id="7004.60")]),
+                # The same pod again in another range of the same market.
+                Range("s", "S", [pod("India", pod_id="7004.60")]),
+            ],
+            # The same base in another line is not looked at.
+            "Vertuo": [Range("r", "R", [pod("Chiaro", pod_id="7001.60")])],
+        },
+    }
+    range_map = {"Original": {"r": "R", "s": "S"}, "Vertuo": {"r": "R"}}
+
+    doc = merge_markets(markets, NOW, range_map)
+
+    original = merged_pods(doc, "Original")
+    assert {n: e["available_in"] for n, e in original.items()} == {
+        "Chiaro": ["tw"],
+        "Cosi": ["tw"],
+        "India": ["sg"],
+    }
+    assert doc["lines"]["Original"]["S"] == {"India": original["India"]}
+    assert set(merged_pods(doc, "Vertuo")) == {"Chiaro Vertuo", "Chiaro"}
+
+
+def test_merge_never_joins_two_products_of_one_market_by_id_base():
+    markets = {
+        "tw": {"Original": [Range("r", "R", [pod("Kazaar", pod_id="7972.80")])]},
+        "sg": {
+            "Original": [
+                Range("r", "R", [pod("Kazaar", pod_id="7972.60"), pod("Dark", pod_id="7972.61")])
+            ]
+        },
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    assert pods["Kazaar"]["available_in"] == ["tw", "sg"]
+    assert pods["Dark"]["available_in"] == ["sg"]
+
+
+def test_merge_lets_a_third_market_match_either_name():
+    markets = {
+        "tw": {"Original": [Range("r", "R", [pod("Ispirazione Roma", pod_id="7985.80")])]},
+        "sg": {"Original": [Range("r", "R", [pod("Roma", pod_id="7985.60")])]},
+        # A different base, so only sg's name can find it.
+        "hk": {"Original": [Range("r", "R", [pod("Roma", pod_id="8000.30")])]},
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    assert list(pods) == ["Ispirazione Roma"]
+    assert pods["Ispirazione Roma"]["available_in"] == ["tw", "sg", "hk"]
 
 
 def test_problems_flags_thin_or_caffeine_free_data():

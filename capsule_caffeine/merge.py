@@ -1,8 +1,11 @@
 """Experimental: merging several markets into one document.
 
-Product ids differ between markets and so do range slugs and names, so pods are
-matched by normalised name and ranges are renamed through `ranges.json`, which maps
-each market's range slug to a shared name (null for promotions and assortments).
+A product id is `<base>.<suffix>`, and the suffix differs between markets while the base
+names the same product in each, so pods are matched by id base first. Names differ too
+("Ispirazione Arpeggio" in tw is "Arpeggio" in sg), so they only decide when the bases do
+not match, as for a few products the markets number differently. Range slugs differ as
+well, so ranges are renamed through `ranges.json`, which maps each market's range slug to
+a shared name (null for promotions and assortments).
 """
 
 import logging
@@ -17,6 +20,11 @@ BOX_SUFFIX = re.compile(r"\b\d+\s*capsules?\s*box\b")
 NON_WORD = re.compile(r"[^\w+]+")
 
 log = logging.getLogger(__name__)
+
+
+def id_base(pod_id: str) -> str:
+    """`7928.80` (tw) and `7928.60` (sg) -> `7928`."""
+    return pod_id.split(".", 1)[0]
 
 
 def pod_key(name: str) -> str:
@@ -34,6 +42,40 @@ class MergedPod:
     caffeine_range_mg: tuple[float, float] | None = None
     ranges: list[str] = field(default_factory=list)
     available_in: list[str] = field(default_factory=list)
+
+
+class LinePods:
+    """One line's merged pods, found by a market's own id, then by id base, then by name."""
+
+    def __init__(self) -> None:
+        self.entries: list[MergedPod] = []
+        self.by_market_id: dict[tuple[str, str], MergedPod] = {}
+        self.by_base: dict[str, MergedPod] = {}
+        self.by_key: dict[str, MergedPod] = {}
+
+    def find(self, locale: str, pod: Pod) -> MergedPod | None:
+        # A pod listed in several ranges of one market is the same pod each time.
+        if entry := self.by_market_id.get((locale, pod.id)):
+            return entry
+        # Another product of this market that shares the base is a separate product.
+        entry = self.by_base.get(id_base(pod.id))
+        if entry and locale not in entry.available_in:
+            return entry
+        # The same name is the same pod, even within a market: names are the output keys.
+        return self.by_key.get(pod_key(pod.name))
+
+    def add(self, locale: str, pod: Pod) -> MergedPod:
+        entry = self.find(locale, pod)
+        if entry is None:
+            entry = MergedPod(
+                pod.name, pod.caffeine_mg, pod.image_url, pod.page_url, pod.caffeine_range_mg
+            )
+            self.entries.append(entry)
+        self.by_market_id[locale, pod.id] = entry
+        self.by_base.setdefault(id_base(pod.id), entry)
+        # Every market's name leads here, so a third market can match on either.
+        self.by_key.setdefault(pod_key(pod.name), entry)
+        return entry
 
 
 def canonical_range(line: str, range_: Range, locale: str, range_map: dict) -> str | None:
@@ -59,23 +101,14 @@ def merge_markets(
 ) -> dict:
     """Merge {locale: {line: [Range]}}; earlier locales win names, links and caffeine."""
     range_map = load_range_map() if range_map is None else range_map
-    merged: dict[str, dict[str, MergedPod]] = {}
+    merged: dict[str, LinePods] = {}
     for locale, market in markets.items():
         for line, ranges in market.items():
-            line_pods = merged.setdefault(line, {})
+            line_pods = merged.setdefault(line, LinePods())
             for range_ in ranges:
                 shared_range = canonical_range(line, range_, locale, range_map)
                 for pod in range_.pods:
-                    key = pod_key(pod.name)
-                    if key not in line_pods:
-                        line_pods[key] = MergedPod(
-                            pod.name,
-                            pod.caffeine_mg,
-                            pod.image_url,
-                            pod.page_url,
-                            pod.caffeine_range_mg,
-                        )
-                    entry = line_pods[key]
+                    entry = line_pods.add(locale, pod)
                     if locale not in entry.available_in:
                         entry.available_in.append(locale)
                     if shared_range and shared_range not in entry.ranges:
@@ -96,7 +129,7 @@ def merge_markets(
     lines: dict[str, dict] = {}
     for line, line_pods in merged.items():
         line_ranges: dict[str, dict] = {}
-        for entry in line_pods.values():
+        for entry in line_pods.entries:
             # Pods listed only under promotions still need a home.
             for range_name in entry.ranges or [LIMITED]:
                 pod_entry = {
