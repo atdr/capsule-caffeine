@@ -14,7 +14,7 @@ from .http import make_session
 from .merge import merge_markets
 from .scrape import LINES, LOCALES, scrape_market
 from .site import build_site
-from .validate import problems
+from .validate import problems, stale_exceptions
 
 FILENAME = "capsules.json"
 MERGED = "merged"
@@ -47,6 +47,8 @@ def scrape(args: argparse.Namespace) -> int:
         for problem in problems(doc):
             log.error("%s: %s", locale, problem)
             failed = True
+        for stale in stale_exceptions(doc):
+            log.warning("%s: %s", locale, stale)
         write_json(args.out / locale / FILENAME, doc)
 
     if len(markets) > 1:
