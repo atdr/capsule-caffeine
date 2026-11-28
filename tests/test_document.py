@@ -3,6 +3,7 @@ from urllib.parse import quote
 from capsule_caffeine.document import market_document
 from capsule_caffeine.merge import (
     MergedPod,
+    ambiguous_bases,
     canonical_range,
     disagrees,
     id_base,
@@ -74,7 +75,11 @@ def test_merge_markets():
     markets = {
         "tw": {
             "Pro": [
-                Range("classic-b2b", "Classic", [pod(tidy_name("Ristretto 50 Capsule Box"), 95)]),
+                Range(
+                    "classic-b2b",
+                    "Classic",
+                    [pod(tidy_name("Ristretto 50 Capsule Box"), 95, pod_id="7001.10")],
+                ),
                 Range("new-b2b", "New", [pod("Amaretti", 1)]),
             ]
         },
@@ -264,6 +269,67 @@ def test_merge_never_joins_two_products_of_one_market_by_id_base():
 
     assert pods["Kazaar"]["available_in"] == ["tw", "sg"]
     assert pods["Dark"]["available_in"] == ["sg"]
+
+
+def test_merge_matches_an_ambiguous_base_by_name_whatever_the_order():
+    # sg lists the other product of the base first; it must not take tw's Kazaar.
+    markets = {
+        "tw": {"Original": [Range("r", "R", [pod("Kazaar", 120, pod_id="7972.80")])]},
+        "sg": {
+            "Original": [
+                Range(
+                    "r",
+                    "R",
+                    [pod("Dark", 99, pod_id="7972.61"), pod("Kazaar", None, pod_id="7972.60")],
+                )
+            ]
+        },
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    assert pods["Kazaar"]["available_in"] == ["tw", "sg"]
+    assert pods["Kazaar"]["caffeine_mg"] == 120
+    assert pods["Dark"]["available_in"] == ["sg"]
+    assert pods["Dark"]["caffeine_mg"] == 99
+
+
+def test_merge_matches_a_base_shared_in_the_first_market_by_name():
+    # tw uses one base for two products, so sg's second one must not join the first.
+    markets = {
+        "tw": {
+            "Original": [
+                Range(
+                    "r",
+                    "R",
+                    [
+                        pod("Ispirazione Roma", pod_id="7985.80"),
+                        pod("Roma Lungo", pod_id="7985.81"),
+                    ],
+                )
+            ]
+        },
+        "sg": {"Original": [Range("r", "R", [pod("Roma Lungo", 70, pod_id="7985.60")])]},
+    }
+
+    assert ambiguous_bases(markets) == {"Original": {"7985"}}
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    assert pods["Ispirazione Roma"]["available_in"] == ["tw"]
+    assert pods["Roma Lungo"]["available_in"] == ["tw", "sg"]
+
+
+def test_a_pod_listed_twice_does_not_make_its_base_ambiguous():
+    twice = [
+        Range("r", "R", [pod("Roma", pod_id="7985.80")]),
+        Range("s", "S", [pod("Roma", pod_id="7985.80")]),
+    ]
+    markets = {
+        "tw": {"Original": twice},
+        "sg": {"Vertuo": [Range("r", "R", [pod("Roma", pod_id="7985.81")])]},
+    }
+
+    assert ambiguous_bases(markets) == {}
 
 
 def test_merge_lets_a_third_market_match_either_name():
