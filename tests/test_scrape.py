@@ -35,6 +35,11 @@ def test_extract_embedded_json_raises_when_the_component_is_missing():
         (["Caffeinated coffee, sodium 5mg"], (None, None)),
         (["CaffeineContent 5mg"], (None, None)),
         (["CAFFEINE: 60 mg"], (60, None)),
+        # The caffeine word anchors only its own sentence.
+        (["Caffeine-free. Sodium 5mg"], (None, None)),
+        (["Caffeine free<br>Sodium 5mg"], (None, None)),
+        (["CAFFEINE", "N/A", "SODIUM", "5mg"], (None, None)),
+        (["CAFFEINE", "N/A. Sodium 5mg"], (None, None)),
         (["Decaffeinated coffee with 3mg of sodium"], (None, None)),
         (["Vitamin B6 1.4mg", "Per serving of caffeine is 80mg/40ml"], (80, None)),
         (["Sodium 5mg", "CAFFEINE", "7mg - 80mg"], (44, (7, 80))),
@@ -112,6 +117,11 @@ T, D = "TITLE", "DESCRIPTION"
         ),
         # A range under another heading belongs to that heading.
         (typed((T, "SODIUM"), (D, "2 - 5mg")), (None, None)),
+        (typed((T, "SODIUM"), (D, "Per capsule"), (D, "2 - 5mg")), (None, None)),
+        (
+            typed((T, "CAFFEINE"), (D, "N/A"), (T, "SODIUM"), (D, "5mg")),
+            (None, None),
+        ),
         (typed((D, "2 - 5mg")), (None, None)),
         # Untyped sections give no heading context, so the range is not read.
         ({"ingredients": [{"text": "Made in Switzerland"}, {"text": "2 - 5mg"}]}, (None, None)),

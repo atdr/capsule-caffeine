@@ -3,6 +3,7 @@
 import logging
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from itertools import pairwise
 
@@ -22,21 +23,25 @@ LINES = {
 # and nz run the same site but give no caffeine values; uk, us, ca and ie run another site.
 LOCALES = ("tw", "sg")
 NUMBER = r"(\d+(?:\.\d+)?)"
-# Every pattern starts at the word caffeine (or tw's "Caffine"), so no other mg figure on
-# the page, such as a vitamin or sodium amount, can be read as the pod's caffeine. The
-# ingredients sections are joined first: sg puts the figure in the section after a
-# CAFFEINE title, tw in the sentence "Per serving of caffeine is 133mg/80ml".
-# The word must stand alone: not "decaffeinated", "caffeinated" or "CaffeineContent".
-CAFFEINE_ANCHOR = r"\bcaff?e?ine\b\D{0,20}?"
+# Every pattern starts at the word caffeine (or tw's "Caffine"), and only inside one
+# caffeine statement, so no other mg figure on the page, such as a vitamin or sodium
+# amount, can be read as the pod's caffeine. A statement is one sentence of a section
+# (tw: "Per serving of caffeine is 133mg/80ml"), or a CAFFEINE title together with the
+# first sentence of the section after it (sg). The word must stand alone: not
+# "decaffeinated", "caffeinated" or "CaffeineContent".
+CAFFEINE_WORD = r"\bcaff?e?ine\b"
+CAFFEINE_ANCHOR = rf"{CAFFEINE_WORD}\D{{0,20}}?"
+CAFFEINE_TITLE = re.compile(rf"\s*{CAFFEINE_WORD}\s*:?\s*", re.IGNORECASE)
+SENTENCE_END = re.compile(r"<br\s*/?>|\n|\.(?:\s|$)", re.IGNORECASE)
 # sg gives a range: "120 – 300mg per cup", "7mg - 80mg".
 MG_RANGE = rf"{NUMBER}\s?(?:mg)?\s*[-–—]\s*{NUMBER}\s?mg"
 CAFFEINE_RANGE = re.compile(CAFFEINE_ANCHOR + MG_RANGE, re.IGNORECASE)
 # A few sg pages drop the CAFFEINE title and end with a section that is only the range,
 # such as "130 - 200mg per cup", straight after the "Made in Switzerland" description.
 # That is the last resort: it is read only when no caffeine pattern matched, only as a
-# whole section, and only when that section has no heading of its own, since a range
-# under a title such as SODIUM is that nutrient's.
+# whole section, and only straight after that manufacturing line, the one layout seen.
 RANGE_SECTION = re.compile(rf"\s*{MG_RANGE}(?:\s*per cup)?\s*", re.IGNORECASE)
+MADE_IN = re.compile(r"\s*made in\b", re.IGNORECASE)
 CAFFEINE_MG = re.compile(rf"{CAFFEINE_ANCHOR}{NUMBER}\s?mg", re.IGNORECASE)
 # tw Altissio Decaffeinato says "caffeine is 4g/40ml", a typo for mg. Only a single digit
 # gram figure per serving is read as mg: 4 g of caffeine is not a plausible reading, and a
@@ -125,18 +130,31 @@ def parse_caffeine(product: dict) -> tuple[int | None, tuple[float, float] | Non
     For a range the single value is its midpoint.
     """
     sections = product.get("ingredients") or []
-    text = " ".join(i.get("text", "") for i in sections)
-    if match := CAFFEINE_RANGE.search(text):
-        return _range(match)
-    for pattern in (CAFFEINE_MG, CAFFEINE_GRAM_TYPO):
-        if match := pattern.search(text):
-            return _round(float(match.group(1))), None
+    statements = list(_caffeine_statements([i.get("text", "") for i in sections]))
+    for pattern in (CAFFEINE_RANGE, CAFFEINE_MG, CAFFEINE_GRAM_TYPO):
+        for statement in statements:
+            if match := pattern.search(statement):
+                if pattern is CAFFEINE_RANGE:
+                    return _range(match)
+                return _round(float(match.group(1))), None
     for before, section in pairwise(sections):
-        if _section_type(before) == "DESCRIPTION" and (
-            match := RANGE_SECTION.fullmatch(section.get("text", ""))
+        if (
+            _section_type(before) == "DESCRIPTION"
+            and MADE_IN.match(before.get("text", ""))
+            and (match := RANGE_SECTION.fullmatch(section.get("text", "")))
         ):
             return _range(match)
     return None, None
+
+
+def _caffeine_statements(texts: list[str]) -> Iterator[str]:
+    """Each sentence of each section, a CAFFEINE title joined to the sentence after it."""
+    for i, text in enumerate(texts):
+        if CAFFEINE_TITLE.fullmatch(text):
+            following = texts[i + 1] if i + 1 < len(texts) else ""
+            yield f"{text} {SENTENCE_END.split(following)[0]}"
+        else:
+            yield from SENTENCE_END.split(text)
 
 
 def _section_type(section: dict) -> str | None:
