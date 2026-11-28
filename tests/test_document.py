@@ -10,7 +10,7 @@ from capsule_caffeine.merge import (
     pod_key,
 )
 from capsule_caffeine.promotions import load_range_map
-from capsule_caffeine.scrape import Pod, Range, scrape_market
+from capsule_caffeine.scrape import Pod, Range, scrape_market, tidy_name
 from capsule_caffeine.validate import problems, schema_problems
 
 NOW = "2026-10-24T12:00:00Z"
@@ -64,10 +64,8 @@ def test_market_document_drops_only_promotions_that_repeat_other_ranges():
     }
 
 
-def test_pod_key_ignores_case_marks_and_box_size():
-    assert pod_key("Starbucks® Blonde Espresso Roast 50 Capsules Box") == pod_key(
-        "STARBUCKS BLONDE ESPRESSO ROAST"
-    )
+def test_pod_key_ignores_case_and_marks():
+    assert pod_key("Starbucks® Blonde Espresso Roast") == pod_key("STARBUCKS BLONDE ESPRESSO ROAST")
     assert pod_key("Coffee+ Ginseng") != pod_key("Coffee Ginseng")
 
 
@@ -76,7 +74,7 @@ def test_merge_markets():
     markets = {
         "tw": {
             "Pro": [
-                Range("classic-b2b", "Classic", [pod("Ristretto 50 Capsule Box", 95)]),
+                Range("classic-b2b", "Classic", [pod(tidy_name("Ristretto 50 Capsule Box"), 95)]),
                 Range("new-b2b", "New", [pod("Amaretti", 1)]),
             ]
         },
@@ -103,10 +101,10 @@ def test_merge_markets():
         "merged": True,
     }
     # Matched across markets by name; the first market's name and caffeine win.
-    assert pro["Classics"]["Ristretto 50 Capsule Box"]["caffeine_mg"] == 95
-    assert pro["Classics"]["Ristretto 50 Capsule Box"]["available_in"] == ["tw", "sg"]
+    assert pro["Classics"]["Ristretto"]["caffeine_mg"] == 95
+    assert pro["Classics"]["Ristretto"]["available_in"] == ["tw", "sg"]
     # A later market fills a missing value; an unmapped range keeps its own name.
-    assert pro["Classics"]["Ristretto 50 Capsule Box"].get("caffeine_range_mg") is None
+    assert pro["Classics"]["Ristretto"].get("caffeine_range_mg") is None
     assert pro["Classics"]["Lungo"]["caffeine_mg"] == 70
     assert pro["Classics"]["Lungo"]["caffeine_range_mg"] == [40, 100]
     assert pro["Odd One"]["Lungo"]["available_in"] == ["sg"]

@@ -53,6 +53,9 @@ CAFFEINE_GRAM_TYPO = re.compile(
 FALLBACK_IMAGE_WIDTH = 200
 ZERO_WIDTH = re.compile(r"[\u200b-\u200d\ufeff]")
 PARENTHESISED = re.compile(r"\([^)]*\)")
+# Pro pods are sold in boxes of 50 and some markets put that in the name; caffeine_mg is
+# per capsule, so the box size does not belong there.
+BOX_SUFFIX = re.compile(r"\s*\b\d+\s*capsules?\s*box\s*$", re.IGNORECASE)
 
 log = logging.getLogger(__name__)
 
@@ -75,11 +78,12 @@ class Range:
 
 
 def tidy_name(name: str) -> str:
-    """Strip invisible characters and spacing; turn SHOUTED NAMES into title case.
+    """Strip invisible characters, spacing and a trailing box size ("50 Capsule Box"); turn
+    SHOUTED NAMES into title case.
 
     Parenthesised sizes such as "(25ml - 80ml)" are left alone.
     """
-    words = ZERO_WIDTH.sub("", name).split()
+    words = BOX_SUFFIX.sub("", " ".join(ZERO_WIDTH.sub("", name).split())).split()
     outside_brackets = PARENTHESISED.sub("", " ".join(words))
     if any(c.isalpha() for c in outside_brackets) and outside_brackets.isupper():
         words = [w.capitalize() if w.isupper() else w for w in words]

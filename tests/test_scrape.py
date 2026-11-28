@@ -153,6 +153,16 @@ def test_tidy_name():
     assert tidy_name("COFFEE+") == "Coffee+"
 
 
+def test_tidy_name_strips_the_box_suffix():
+    assert tidy_name("Forte 50 Capsule Box") == "Forte"
+    assert tidy_name("Indonesia 50 Capsules Box") == "Indonesia"
+    assert tidy_name("Starbucks® Blonde Espresso Roast 50 Capsules Box") == (
+        "Starbucks® Blonde Espresso Roast"
+    )
+    assert tidy_name("FORTE 50 CAPSULES BOX") == "Forte"
+    assert tidy_name("Forte") == "Forte"
+
+
 def test_scrape_line(original_tw):
     ranges = scrape_line(original_tw, "tw", "Original")
 
