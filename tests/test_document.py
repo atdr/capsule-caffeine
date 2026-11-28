@@ -12,7 +12,7 @@ from capsule_caffeine.merge import (
 )
 from capsule_caffeine.promotions import load_range_map
 from capsule_caffeine.scrape import Pod, Range, scrape_market, tidy_name
-from capsule_caffeine.validate import problems, schema_problems
+from capsule_caffeine.validate import problems, schema_problems, stale_exceptions
 
 NOW = "2026-10-24T12:00:00Z"
 
@@ -346,6 +346,65 @@ def test_merge_lets_a_third_market_match_either_name():
     assert pods["Ispirazione Roma"]["available_in"] == ["tw", "sg", "hk"]
 
 
+# Shanghai Lungo in the 2026-11-16 build (#40): tw says 60 mg, sg gives its 81 to 130 band.
+SHANGHAI_TW = pod("Shanghai Lungo", 60, pod_id="7893.80")
+SHANGHAI_SG = pod("Shanghai Lungo", 106, (81, 130), pod_id="7893.60")
+
+
+def test_merge_prefers_a_specific_figure_over_a_band_in_either_order(caplog):
+    for markets in (
+        (
+            {"sg": {"Original": [Range("r", "R", [SHANGHAI_SG])]}},
+            {"tw": {"Original": [Range("r", "R", [SHANGHAI_TW])]}},
+        ),
+        (
+            {"tw": {"Original": [Range("r", "R", [SHANGHAI_TW])]}},
+            {"sg": {"Original": [Range("r", "R", [SHANGHAI_SG])]}},
+        ),
+    ):
+        doc = merge_markets(markets[0] | markets[1], NOW, {"Original": {"r": "R"}})
+        shanghai = merged_pods(doc, "Original")["Shanghai Lungo"]
+
+        assert schema_problems(doc) == []
+        assert shanghai["caffeine_mg"] == 60
+        # A band means a midpoint, so it goes with the figure it replaced.
+        assert "caffeine_range_mg" not in shanghai
+    # The figure is outside the band, so both orders say so.
+    assert [r.getMessage() for r in caplog.records] == [
+        "Original Shanghai Lungo: 60 mg in tw, 81–130 mg earlier",
+        "Original Shanghai Lungo: 81–130 mg in sg, 60 mg earlier",
+    ]
+
+
+def test_merge_keeps_the_first_of_two_specific_figures(caplog):
+    markets = {
+        "tw": {"Vertuo": [Range("r", "R", [pod("Stormio", 120, pod_id="7088.80")])]},
+        "sg": {"Vertuo": [Range("r", "R", [pod("Stormio", 150, pod_id="7088.60")])]},
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Vertuo": {"r": "R"}}), "Vertuo")
+
+    assert pods["Stormio"]["caffeine_mg"] == 120
+    assert [r.getMessage() for r in caplog.records] == [
+        "Vertuo Stormio: 150 mg in sg, 120 mg earlier"
+    ]
+
+
+def test_merge_keeps_a_band_when_no_market_is_specific():
+    markets = {
+        "tw": {"Original": [Range("r", "R", [pod("Shanghai Lungo", None, pod_id="7893.80")])]},
+        "sg": {"Original": [Range("r", "R", [SHANGHAI_SG])]},
+        "hk": {"Original": [Range("r", "R", [pod("Shanghai Lungo", 50, (20, 80), "7893.30")])]},
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    # The earliest band wins over a later one, as between two specific figures.
+    assert pods["Shanghai Lungo"]["caffeine_mg"] == 106
+    assert pods["Shanghai Lungo"]["caffeine_range_mg"] == [81, 130]
+    assert pods["Shanghai Lungo"]["available_in"] == ["tw", "sg", "hk"]
+
+
 def test_problems_flags_thin_or_caffeine_free_data():
     lines = {"Original": {"Espresso": {f"Pod {i}": {} for i in range(3)}}}
     doc = {
@@ -364,10 +423,68 @@ def test_problems_flags_thin_or_caffeine_free_data():
 
     assert problems(doc) == [
         "Original: only 3 pods, expected at least 10",
-        "3 of 3 pods have no caffeine value",
+        "Original: 3 of 3 pods have no caffeine value",
     ]
     doc["schema"] = 1
     assert problems(doc) == ["schema: 2 was expected"]
+
+
+def line_document(locales, merged=False, **lines):
+    """A document with the given lines, each a list of caffeine values."""
+    built = {
+        line: {
+            "Range": {
+                f"Pod {i}": {
+                    "caffeine_mg": mg,
+                    "image_url": "https://x/i.png",
+                    "page_url": "https://x/p",
+                }
+                for i, mg in enumerate(values)
+            }
+        }
+        for line, values in lines.items()
+    }
+    doc = {
+        "schema": 2,
+        "generated_at": NOW,
+        "scraper": "2.0.0",
+        "source": {"site": "nespresso.com", "language": "en", "locales": locales},
+        "lines": built,
+    }
+    if merged:
+        doc["source"]["merged"] = True
+    return doc
+
+
+FIGURES = [60] * 12
+NONE = [None] * 12
+
+
+def test_problems_checks_each_line_not_the_whole_document():
+    # 12 of 36 missing overall is under the limit, but a whole line has lost its figures.
+    doc = line_document(["tw"], Original=FIGURES, Vertuo=FIGURES, Pro=NONE)
+    assert problems(doc) == ["Pro: 12 of 12 pods have no caffeine value"]
+    assert problems(line_document(["tw"], Original=FIGURES, Pro=[60] * 7 + [None] * 5)) == []
+
+
+def test_problems_skips_a_known_exception_only_for_its_market():
+    sg = line_document(["sg"], Original=FIGURES, Pro=NONE)
+    assert problems(sg) == []
+    assert stale_exceptions(sg) == []
+    # The same state in tw, or in the merged file, is a failure.
+    assert problems(line_document(["tw"], Original=FIGURES, Pro=NONE))
+    assert problems(line_document(["tw", "sg"], merged=True, Original=FIGURES, Pro=NONE))
+    # The exception covers the figures, not the pod count.
+    assert problems(line_document(["sg"], Pro=[None] * 2)) == [
+        "Pro: only 2 pods, expected at least 3"
+    ]
+
+
+def test_stale_exceptions_reports_an_excepted_line_that_gained_figures():
+    doc = line_document(["sg"], Original=FIGURES, Pro=[None] * 11 + [60])
+    assert problems(doc) == []
+    assert len(stale_exceptions(doc)) == 1
+    assert "KNOWN_WITHOUT_FIGURES" in stale_exceptions(doc)[0]
 
 
 def format_document():

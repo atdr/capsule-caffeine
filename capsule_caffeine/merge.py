@@ -91,6 +91,11 @@ def canonical_range(line: str, range_: Range, locale: str, range_map: dict) -> s
     return range_.name
 
 
+def figure(caffeine_mg: int | None, caffeine_range_mg: tuple[float, float] | None) -> str:
+    """`115 mg`, or `120–300 mg` for a band."""
+    return "–".join(map(str, caffeine_range_mg or [caffeine_mg])) + " mg"
+
+
 def disagrees(entry: MergedPod, pod: Pod) -> bool:
     """A later market's figure contradicts the one already chosen."""
     if pod.caffeine_mg is None or entry.caffeine_mg is None:
@@ -98,7 +103,24 @@ def disagrees(entry: MergedPod, pod: Pod) -> bool:
     if pod.caffeine_range_mg:
         low, high = pod.caffeine_range_mg
         return not low <= entry.caffeine_mg <= high
+    if entry.caffeine_range_mg:
+        low, high = entry.caffeine_range_mg
+        return not low <= pod.caffeine_mg <= high
     return pod.caffeine_mg != entry.caffeine_mg
+
+
+def replaces(entry: MergedPod, pod: Pod) -> bool:
+    """A later market's figure is better: any figure over none, a specific one over a band.
+
+    A band's midpoint is not a measurement of the pod (sg gives one band to a whole
+    category), so a specific figure wins whichever market comes first. Between two
+    specific figures, or two bands, the earlier market still wins.
+    """
+    if pod.caffeine_mg is None:
+        return False
+    return entry.caffeine_mg is None or (
+        entry.caffeine_range_mg is not None and pod.caffeine_range_mg is None
+    )
 
 
 def ambiguous_bases(markets: dict[str, dict[str, list[Range]]]) -> dict[str, set[str]]:
@@ -119,7 +141,10 @@ def ambiguous_bases(markets: dict[str, dict[str, list[Range]]]) -> dict[str, set
 def merge_markets(
     markets: dict[str, dict[str, list[Range]]], generated_at: str, range_map: dict | None = None
 ) -> dict:
-    """Merge {locale: {line: [Range]}}; earlier locales win names, links and caffeine."""
+    """Merge {locale: {line: [Range]}}; earlier locales win names and links.
+
+    Caffeine comes from the earliest market with a specific figure, else the earliest band.
+    """
     range_map = load_range_map() if range_map is None else range_map
     ambiguous = ambiguous_bases(markets)
     merged: dict[str, LinePods] = {}
@@ -134,18 +159,19 @@ def merge_markets(
                         entry.available_in.append(locale)
                     if shared_range and shared_range not in entry.ranges:
                         entry.ranges.append(shared_range)
-                    if entry.caffeine_mg is None:
-                        entry.caffeine_mg = pod.caffeine_mg
-                        entry.caffeine_range_mg = pod.caffeine_range_mg
-                    elif disagrees(entry, pod):
+                    if disagrees(entry, pod):
                         log.warning(
-                            "%s %s: %s in %s, %s mg earlier",
+                            "%s %s: %s in %s, %s earlier",
                             line,
                             entry.name,
-                            "–".join(map(str, pod.caffeine_range_mg or [pod.caffeine_mg])) + " mg",
+                            figure(pod.caffeine_mg, pod.caffeine_range_mg),
                             locale,
-                            entry.caffeine_mg,
+                            figure(entry.caffeine_mg, entry.caffeine_range_mg),
                         )
+                    if replaces(entry, pod):
+                        # A specific figure drops the band: a range means a midpoint.
+                        entry.caffeine_mg = pod.caffeine_mg
+                        entry.caffeine_range_mg = pod.caffeine_range_mg
 
     lines: dict[str, dict] = {}
     for line, line_pods in merged.items():
