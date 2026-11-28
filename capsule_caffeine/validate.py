@@ -8,6 +8,10 @@ from jsonschema import Draft202012Validator
 # Well below the counts seen in October 2026; a drop under these means a broken page.
 MIN_PODS = {"Original": 10, "Vertuo": 10, "Pro": 3}
 MAX_MISSING_CAFFEINE = 0.5
+# Lines a market is known to publish no caffeine figures for at all (the sg Pro product pages have
+# no CAFFEINE section). Per market files report only what their market publishes, so these stay
+# null there; `merged` carries the figures. Remove an entry when `stale_exceptions` flags it.
+KNOWN_WITHOUT_FIGURES = {("sg", "Pro")}
 
 
 def load_schema() -> dict:
@@ -33,14 +37,41 @@ def problems(document: dict) -> list[str]:
     if found:
         return found
 
-    total = missing = 0
+    market = market_name(document)
     for line, ranges in document["lines"].items():
-        pods = {name: pod for range_pods in ranges.values() for name, pod in range_pods.items()}
+        pods = line_pods(ranges)
         min_pods = MIN_PODS.get(line, 1)
         if len(pods) < min_pods:
             found.append(f"{line}: only {len(pods)} pods, expected at least {min_pods}")
-        total += len(pods)
-        missing += sum(1 for pod in pods.values() if pod["caffeine_mg"] is None)
-    if total and missing / total > MAX_MISSING_CAFFEINE:
-        found.append(f"{missing} of {total} pods have no caffeine value")
+        if (market, line) in KNOWN_WITHOUT_FIGURES:
+            continue
+        missing = sum(1 for pod in pods.values() if pod["caffeine_mg"] is None)
+        # Per line, so a line that loses every figure is noticed however healthy the rest is.
+        if pods and missing / len(pods) > MAX_MISSING_CAFFEINE:
+            found.append(f"{line}: {missing} of {len(pods)} pods have no caffeine value")
     return found
+
+
+def market_name(document: dict) -> str:
+    """ "merged" for the merged file, the locale for a single market file, else an empty string."""
+    source = document["source"]
+    if source.get("merged"):
+        return "merged"
+    locales = source["locales"]
+    return locales[0] if len(locales) == 1 else ""
+
+
+def line_pods(ranges: dict) -> dict:
+    return {name: pod for range_pods in ranges.values() for name, pod in range_pods.items()}
+
+
+def stale_exceptions(document: dict) -> list[str]:
+    """Known exceptions that no longer apply because the line now has figures."""
+    market = market_name(document)
+    return [
+        f"{line}: has caffeine figures now, remove ({market!r}, {line!r}) "
+        "from KNOWN_WITHOUT_FIGURES"
+        for line, ranges in document["lines"].items()
+        if (market, line) in KNOWN_WITHOUT_FIGURES
+        and any(pod["caffeine_mg"] is not None for pod in line_pods(ranges).values())
+    ]
