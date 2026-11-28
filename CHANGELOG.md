@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.3](https://github.com/atdr/capsule-caffeine/compare/v2.1.2...v2.1.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **data:** map the two sg festive slugs to Limited Edition ([#61](https://github.com/atdr/capsule-caffeine/issues/61)) ([8933852](https://github.com/atdr/capsule-caffeine/commit/8933852b83e210f4d48725916329806457ca458b)), closes [#42](https://github.com/atdr/capsule-caffeine/issues/42)
+* **scraper:** anchor caffeine patterns and read the "4g/40ml" typo ([#63](https://github.com/atdr/capsule-caffeine/issues/63)) ([5accf25](https://github.com/atdr/capsule-caffeine/commit/5accf25f13e183e227506ab5539efc395e3fa7ae))
+* **validate:** enforce schema date-time and uri formats ([#62](https://github.com/atdr/capsule-caffeine/issues/62)) ([cc0d051](https://github.com/atdr/capsule-caffeine/commit/cc0d0510f1bf94b55cbfd82b31110b32bb0aacf5))
+
 ## [2.1.2](https://github.com/atdr/capsule-caffeine/compare/v2.1.1...v2.1.2) (2026-11-13)
 
 
