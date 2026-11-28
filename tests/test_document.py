@@ -280,6 +280,65 @@ def test_merge_lets_a_third_market_match_either_name():
     assert pods["Ispirazione Roma"]["available_in"] == ["tw", "sg", "hk"]
 
 
+# Shanghai Lungo in the 2026-11-16 build (#40): tw says 60 mg, sg gives its 81 to 130 band.
+SHANGHAI_TW = pod("Shanghai Lungo", 60, pod_id="7893.80")
+SHANGHAI_SG = pod("Shanghai Lungo", 106, (81, 130), pod_id="7893.60")
+
+
+def test_merge_prefers_a_specific_figure_over_a_band_in_either_order(caplog):
+    for markets in (
+        (
+            {"sg": {"Original": [Range("r", "R", [SHANGHAI_SG])]}},
+            {"tw": {"Original": [Range("r", "R", [SHANGHAI_TW])]}},
+        ),
+        (
+            {"tw": {"Original": [Range("r", "R", [SHANGHAI_TW])]}},
+            {"sg": {"Original": [Range("r", "R", [SHANGHAI_SG])]}},
+        ),
+    ):
+        doc = merge_markets(markets[0] | markets[1], NOW, {"Original": {"r": "R"}})
+        shanghai = merged_pods(doc, "Original")["Shanghai Lungo"]
+
+        assert schema_problems(doc) == []
+        assert shanghai["caffeine_mg"] == 60
+        # A band means a midpoint, so it goes with the figure it replaced.
+        assert "caffeine_range_mg" not in shanghai
+    # The figure is outside the band, so both orders say so.
+    assert [r.getMessage() for r in caplog.records] == [
+        "Original Shanghai Lungo: 60 mg in tw, 81–130 mg earlier",
+        "Original Shanghai Lungo: 81–130 mg in sg, 60 mg earlier",
+    ]
+
+
+def test_merge_keeps_the_first_of_two_specific_figures(caplog):
+    markets = {
+        "tw": {"Vertuo": [Range("r", "R", [pod("Stormio", 120, pod_id="7088.80")])]},
+        "sg": {"Vertuo": [Range("r", "R", [pod("Stormio", 150, pod_id="7088.60")])]},
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Vertuo": {"r": "R"}}), "Vertuo")
+
+    assert pods["Stormio"]["caffeine_mg"] == 120
+    assert [r.getMessage() for r in caplog.records] == [
+        "Vertuo Stormio: 150 mg in sg, 120 mg earlier"
+    ]
+
+
+def test_merge_keeps_a_band_when_no_market_is_specific():
+    markets = {
+        "tw": {"Original": [Range("r", "R", [pod("Shanghai Lungo", None, pod_id="7893.80")])]},
+        "sg": {"Original": [Range("r", "R", [SHANGHAI_SG])]},
+        "hk": {"Original": [Range("r", "R", [pod("Shanghai Lungo", 50, (20, 80), "7893.30")])]},
+    }
+
+    pods = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")
+
+    # The earliest band wins over a later one, as between two specific figures.
+    assert pods["Shanghai Lungo"]["caffeine_mg"] == 106
+    assert pods["Shanghai Lungo"]["caffeine_range_mg"] == [81, 130]
+    assert pods["Shanghai Lungo"]["available_in"] == ["tw", "sg", "hk"]
+
+
 def test_problems_flags_thin_or_caffeine_free_data():
     lines = {"Original": {"Espresso": {f"Pod {i}": {} for i in range(3)}}}
     doc = {

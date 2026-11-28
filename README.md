@@ -87,8 +87,8 @@ Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 
 `caffeine_mg` is `null` when the product page gives no value. Where a page gives
 a range (sg does, for example "120 – 300mg per cup"), `caffeine_range_mg` holds
-`[low, high]` and `caffeine_mg` is its midpoint. In the merged file, tw's single
-figure is preferred. A file that fails the checks (schema, a minimum number of
+`[low, high]` and `caffeine_mg` is its midpoint. In the merged file, any market's
+specific figure is preferred over a band's midpoint. A file that fails the checks (schema, a minimum number of
 pods per line, at most half missing caffeine) makes the run exit with an error.
 
 `site` copies each `capsules.json` next to a plain table of names and caffeine
