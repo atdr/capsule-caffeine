@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.1.4](https://github.com/atdr/capsule-caffeine/compare/v2.1.3...v2.1.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **merge:** match pods across markets by id base, then name ([8613a44](https://github.com/atdr/capsule-caffeine/commit/8613a448cbf80e8aafe138f3f33310745205bc7e))
+* **merge:** prefer a specific caffeine figure over a band midpoint ([5005212](https://github.com/atdr/capsule-caffeine/commit/5005212e01e7d2146db8448c1710bc4beed0f347))
+* **scraper:** strip the box suffix from pod names ([8613a44](https://github.com/atdr/capsule-caffeine/commit/8613a448cbf80e8aafe138f3f33310745205bc7e))
+* **validate:** check missing caffeine figures per line ([5005212](https://github.com/atdr/capsule-caffeine/commit/5005212e01e7d2146db8448c1710bc4beed0f347))
+
 ## [2.1.3](https://github.com/atdr/capsule-caffeine/compare/v2.1.2...v2.1.3) (2026-11-28)
 
 
