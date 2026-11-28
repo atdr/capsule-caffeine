@@ -45,9 +45,14 @@ class MergedPod:
 
 
 class LinePods:
-    """One line's merged pods, found by a market's own id, then by id base, then by name."""
+    """One line's merged pods, found by a market's own id, then by id base, then by name.
 
-    def __init__(self) -> None:
+    A base that names two or more products in any market is ambiguous, and so is matched by
+    name only: whichever product came first would otherwise take the others' partners.
+    """
+
+    def __init__(self, ambiguous_bases: set[str] | None = None) -> None:
+        self.ambiguous_bases = ambiguous_bases or set()
         self.entries: list[MergedPod] = []
         self.by_market_id: dict[tuple[str, str], MergedPod] = {}
         self.by_base: dict[str, MergedPod] = {}
@@ -57,10 +62,12 @@ class LinePods:
         # A pod listed in several ranges of one market is the same pod each time.
         if entry := self.by_market_id.get((locale, pod.id)):
             return entry
-        # Another product of this market that shares the base is a separate product.
-        entry = self.by_base.get(id_base(pod.id))
-        if entry and locale not in entry.available_in:
-            return entry
+        base = id_base(pod.id)
+        if base not in self.ambiguous_bases:
+            entry = self.by_base.get(base)
+            # Never two products of one market, even if a name brought this market in.
+            if entry and locale not in entry.available_in:
+                return entry
         # The same name is the same pod, even within a market: names are the output keys.
         return self.by_key.get(pod_key(pod.name))
 
@@ -96,15 +103,31 @@ def disagrees(entry: MergedPod, pod: Pod) -> bool:
     return pod.caffeine_mg != entry.caffeine_mg
 
 
+def ambiguous_bases(markets: dict[str, dict[str, list[Range]]]) -> dict[str, set[str]]:
+    """{line: id bases that some market uses for two or more distinct pod ids in that line}."""
+    ids: dict[tuple[str, str, str], set[str]] = {}
+    for locale, market in markets.items():
+        for line, ranges in market.items():
+            for range_ in ranges:
+                for pod in range_.pods:
+                    ids.setdefault((line, locale, id_base(pod.id)), set()).add(pod.id)
+    found: dict[str, set[str]] = {}
+    for (line, _, base), pod_ids in ids.items():
+        if len(pod_ids) > 1:
+            found.setdefault(line, set()).add(base)
+    return found
+
+
 def merge_markets(
     markets: dict[str, dict[str, list[Range]]], generated_at: str, range_map: dict | None = None
 ) -> dict:
     """Merge {locale: {line: [Range]}}; earlier locales win names, links and caffeine."""
     range_map = load_range_map() if range_map is None else range_map
+    ambiguous = ambiguous_bases(markets)
     merged: dict[str, LinePods] = {}
     for locale, market in markets.items():
         for line, ranges in market.items():
-            line_pods = merged.setdefault(line, LinePods())
+            line_pods = merged.setdefault(line, LinePods(ambiguous.get(line)))
             for range_ in ranges:
                 shared_range = canonical_range(line, range_, locale, range_map)
                 for pod in range_.pods:
