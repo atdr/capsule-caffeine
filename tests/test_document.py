@@ -74,7 +74,11 @@ def test_merge_markets():
     markets = {
         "tw": {
             "Pro": [
-                Range("classic-b2b", "Classic", [pod(tidy_name("Ristretto 50 Capsule Box"), 95)]),
+                Range(
+                    "classic-b2b",
+                    "Classic",
+                    [pod(tidy_name("Ristretto 50 Capsule Box"), 95, pod_id="7001.10")],
+                ),
                 Range("new-b2b", "New", [pod("Amaretti", 1)]),
             ]
         },
