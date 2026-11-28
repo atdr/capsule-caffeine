@@ -1,7 +1,8 @@
 from urllib.parse import quote
 
 from capsule_caffeine.document import market_document
-from capsule_caffeine.merge import MergedPod, disagrees, merge_markets, pod_key
+from capsule_caffeine.merge import MergedPod, canonical_range, disagrees, merge_markets, pod_key
+from capsule_caffeine.promotions import load_range_map
 from capsule_caffeine.scrape import Pod, Range, scrape_market
 from capsule_caffeine.validate import problems, schema_problems
 
@@ -169,3 +170,19 @@ def test_schema_rejects_bad_uri():
     found = schema_problems(doc)
     assert any(p.endswith("image_url: 'nope' is not a 'uri'") for p in found)
     assert any("page_url" in p for p in found)
+
+
+def test_every_sg_festive_slug_folds_into_limited_edition():
+    range_map = load_range_map()
+    live = {
+        "Original": ["capsule-range-festive", "capsules-range-festive"],
+        "Vertuo": [
+            "capsule-range-festive-vertuo",
+            "capsule-range-festive-vl",
+            "capsule-range-festive2026-vl",
+        ],
+    }
+    for line, slugs in live.items():
+        for slug in slugs:
+            festive = Range(slug, "Festive Coffees")
+            assert canonical_range(line, festive, "sg", range_map) == "Limited Edition"
