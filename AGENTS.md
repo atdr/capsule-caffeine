@@ -36,6 +36,9 @@ CI runs the lint and test commands through atdr/github-boilerplate's
   it is published.
 - `promotions.py` reads `ranges.json`, the curated range map. `merge.py` is the
   experimental cross-market merge.
+- `carry.py` carries pods forward from the previous build (`scrape --previous`)
+  under a dated marker with a retention period, so far `unlisted_since` for pods
+  gone from the listing.
 - `diff.py` compares two builds, both to decide whether to publish and to write
   the release notes.
 - `site.py` builds the static site; `shortcut.py` builds the unsigned Shortcut,

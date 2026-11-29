@@ -9,12 +9,26 @@ IGNORED_KEYS = ("generated_at", "scraper")
 class Changes:
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    # Gained or lost `unlisted_since`: left the market's listing, or came back to it.
+    unlisted: list[str] = field(default_factory=list)
+    relisted: list[str] = field(default_factory=list)
     caffeine: list[str] = field(default_factory=list)
     moved: list[str] = field(default_factory=list)
     other: bool = False
 
     def __bool__(self) -> bool:
-        return bool(self.added or self.removed or self.caffeine or self.moved or self.other)
+        return bool(self.listed() or self.other)
+
+    def listed(self) -> list[str]:
+        """Every listed change, so `other` means a change none of them explains."""
+        return [
+            *self.added,
+            *self.removed,
+            *self.unlisted,
+            *self.relisted,
+            *self.caffeine,
+            *self.moved,
+        ]
 
 
 # (caffeine_mg, caffeine_range_mg), so a range change with the same midpoint still shows.
@@ -26,13 +40,23 @@ def _caffeine(pod: dict) -> Caffeine:
     return pod["caffeine_mg"], tuple(low_high) if low_high else None
 
 
-def _pods(document: dict) -> dict[tuple[str, str], tuple[set[str], Caffeine]]:
-    """{(line, pod name): (ranges, caffeine)}"""
-    pods: dict[tuple[str, str], tuple[set[str], Caffeine]] = {}
+@dataclass
+class _Pod:
+    ranges: set[str]
+    caffeine: Caffeine
+    unlisted_since: str | None
+
+
+def _pods(document: dict) -> dict[tuple[str, str], _Pod]:
+    """{(line, pod name): pod}"""
+    pods: dict[tuple[str, str], _Pod] = {}
     for line, ranges in document["lines"].items():
         for range_name, range_pods in ranges.items():
             for name, pod in range_pods.items():
-                pods.setdefault((line, name), (set(), _caffeine(pod)))[0].add(range_name)
+                found = pods.setdefault(
+                    (line, name), _Pod(set(), _caffeine(pod), pod.get("unlisted_since"))
+                )
+                found.ranges.add(range_name)
     return pods
 
 
@@ -50,19 +74,26 @@ def compare(old: dict | None, new: dict) -> Changes:
     old_pods = _pods(old) if old else {}
     new_pods = _pods(new)
     for key in sorted(new_pods.keys() - old_pods.keys()):
-        changes.added.append(_label(key, new_pods[key][1]))
+        changes.added.append(_label(key, new_pods[key]))
+    # A pod kept after leaving the listing is removed only when its retention period ends.
     for key in sorted(old_pods.keys() - new_pods.keys()):
-        changes.removed.append(_label(key, old_pods[key][1]))
+        changes.removed.append(_label(key, old_pods[key]))
     for key in sorted(old_pods.keys() & new_pods.keys()):
-        (old_ranges, old_mg), (new_ranges, new_mg) = old_pods[key], new_pods[key]
-        if old_mg != new_mg:
-            changes.caffeine.append(f"{key[0]} / {key[1]}: {_mg(old_mg)} → {_mg(new_mg)}")
-        if old_ranges != new_ranges:
-            changes.moved.append(
-                f"{key[0]} / {key[1]}: {', '.join(sorted(old_ranges))} → "
-                f"{', '.join(sorted(new_ranges))}"
+        old_pod, new_pod = old_pods[key], new_pods[key]
+        if new_pod.unlisted_since and not old_pod.unlisted_since:
+            changes.unlisted.append(_label(key, new_pod))
+        if old_pod.unlisted_since and not new_pod.unlisted_since:
+            changes.relisted.append(_label(key, new_pod))
+        if old_pod.caffeine != new_pod.caffeine:
+            changes.caffeine.append(
+                f"{key[0]} / {key[1]}: {_mg(old_pod.caffeine)} → {_mg(new_pod.caffeine)}"
             )
-    changes.other = not (changes.added or changes.removed or changes.caffeine or changes.moved)
+        if old_pod.ranges != new_pod.ranges:
+            changes.moved.append(
+                f"{key[0]} / {key[1]}: {', '.join(sorted(old_pod.ranges))} → "
+                f"{', '.join(sorted(new_pod.ranges))}"
+            )
+    changes.other = not changes.listed()
     return changes
 
 
@@ -75,8 +106,9 @@ def _mg(caffeine: Caffeine) -> str:
     return f"{value} mg"
 
 
-def _label(key: tuple[str, str], caffeine: Caffeine) -> str:
-    return f"{key[0]} / {key[1]} ({_mg(caffeine)})"
+def _label(key: tuple[str, str], pod: _Pod) -> str:
+    unlisted = f", not listed since {pod.unlisted_since}" if pod.unlisted_since else ""
+    return f"{key[0]} / {key[1]} ({_mg(pod.caffeine)}{unlisted})"
 
 
 def summary(changes_by_name: dict[str, Changes]) -> str:
@@ -89,6 +121,8 @@ def summary(changes_by_name: dict[str, Changes]) -> str:
         for title, items in (
             ("Added", changes.added),
             ("Removed", changes.removed),
+            ("No longer listed", changes.unlisted),
+            ("Listed again", changes.relisted),
             ("Caffeine changed", changes.caffeine),
             ("Moved between ranges", changes.moved),
         ):

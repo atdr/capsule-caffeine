@@ -38,6 +38,7 @@ class MergedPod:
     image_url: str
     page_url: str
     caffeine_range_mg: tuple[float, float] | None = None
+    unlisted_since: str | None = None
     ranges: list[str] = field(default_factory=list)
     available_in: list[str] = field(default_factory=list)
 
@@ -73,7 +74,12 @@ class LinePods:
         entry = self.find(locale, pod)
         if entry is None:
             entry = MergedPod(
-                pod.name, pod.caffeine_mg, pod.image_url, pod.page_url, pod.caffeine_range_mg
+                pod.name,
+                pod.caffeine_mg,
+                pod.image_url,
+                pod.page_url,
+                pod.caffeine_range_mg,
+                pod.unlisted_since,
             )
             self.entries.append(entry)
         self.by_market_id[locale, pod.id] = entry
@@ -85,6 +91,11 @@ class LinePods:
 
 def canonical_range(line: str, range_: Range, locale: str, range_map: dict) -> str | None:
     line_map = range_map.get(line, {})
+    if range_.slug is None:
+        # A range the market no longer lists, kept for its carried pods: only its name is
+        # known. A shared name is kept; any other gives no range, so the pod falls back to
+        # its other ranges, or to Limited Edition, where a vanished seasonal range belongs.
+        return range_.name if range_.name in line_map.values() else None
     if range_.slug in line_map:
         return line_map[range_.slug]
     log.warning(
@@ -130,6 +141,13 @@ def replaces(entry: MergedPod, pod: Pod) -> bool:
     )
 
 
+def unlisted_since(entry: MergedPod, pod: Pod) -> str | None:
+    """Unlisted only while no market lists the pod; then since the earliest market's date."""
+    if entry.unlisted_since is None or pod.unlisted_since is None:
+        return None
+    return min(entry.unlisted_since, pod.unlisted_since)
+
+
 def ambiguous_bases(markets: dict[str, dict[str, list[Range]]]) -> dict[str, set[str]]:
     """{line: id bases that some market uses for two or more distinct pod ids in that line}."""
     ids: dict[tuple[str, str, str], set[str]] = {}
@@ -162,6 +180,7 @@ def merge_markets(
                 shared_range = canonical_range(line, range_, locale, range_map)
                 for pod in range_.pods:
                     entry = line_pods.add(locale, pod)
+                    entry.unlisted_since = unlisted_since(entry, pod)
                     if locale not in entry.available_in:
                         entry.available_in.append(locale)
                     if shared_range and shared_range not in entry.ranges:
@@ -195,6 +214,8 @@ def merge_markets(
                 }
                 if entry.caffeine_range_mg:
                     pod_entry["caffeine_range_mg"] = list(entry.caffeine_range_mg)
+                if entry.unlisted_since:
+                    pod_entry["unlisted_since"] = entry.unlisted_since
                 line_ranges.setdefault(range_name, {})[entry.name] = pod_entry
         lines[line] = line_ranges
     return document(lines, list(markets), generated_at, merged=True)

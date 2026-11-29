@@ -50,6 +50,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 uv run capsule-caffeine -v scrape          # all markets and lines, into dist/
 uv run capsule-caffeine scrape --locale tw --line Vertuo
 uv run capsule-caffeine scrape --report warnings.md  # warnings as Markdown
+uv run capsule-caffeine scrape --previous live/  # keep pods gone from a listing
 uv run capsule-caffeine diff old-dist/ dist/   # release notes; exit 1 when changed
 uv run capsule-caffeine site dist/ -o site/    # static site for GitHub Pages
 ```
@@ -93,12 +94,23 @@ Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 a range (sg does, for example "120 – 300mg per cup"), `caffeine_range_mg` holds
 `[low, high]` and `caffeine_mg` is its midpoint. In the merged file, any
 market's specific figure is preferred over a band's midpoint. A file that fails
-the checks (schema, a minimum number of pods per line, at most half missing
-caffeine) makes the run exit with an error.
+the checks (schema, a minimum number of listed pods per line, at most half
+missing caffeine) makes the run exit with an error.
+
+A pod that leaves a market's listing is not dropped at once, since people still
+have it at home and seasonal pods often come back. With `--previous live/`, a
+build laid out like `dist/` (usually the live site), a pod the listing no longer
+names is kept as it was, in the ranges it was in, with `unlisted_since` set to
+the date of the first build that missed it. It is dropped 3 months after that
+date, and loses the mark if it is listed again. In the merged file a pod is
+unlisted only when no market lists it. Without `--previous`, nothing is kept.
+`diff` reports these pods under "No longer listed" and "Listed again", and under
+"Removed" only once they are dropped.
 
 `site` copies each `capsules.json` next to a plain table of names and caffeine
 figures linking to the Nespresso product pages, with no images or product
-descriptions.
+descriptions. An unlisted pod is not linked, since its page may be gone, and
+says since when it is no longer listed.
 
 Scraped data is a build output and is not committed to this repository. Tests
 run offline against hand-made pages: `uv run pytest`.

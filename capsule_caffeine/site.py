@@ -57,12 +57,20 @@ def caffeine(pod: dict) -> str:
     return f"{pod['caffeine_mg']} mg"
 
 
+def pod_cell(name: str, pod: dict) -> str:
+    """The pod's name, linked to its product page while the market still lists it."""
+    if since := pod.get("unlisted_since"):
+        # The product page of a pod that has left the listing may be gone.
+        return f'{escape(name)} <span class="muted">(no longer listed since {escape(since)})</span>'
+    return f'<a href="{escape(pod["page_url"])}">{escape(name)}</a>'
+
+
 def market_page(name: str, document: dict) -> str:
     sections = []
     for line, ranges in sorted(document["lines"].items()):
         rows = "".join(
-            f'<tr><td>{escape(range_name)}</td><td><a href="{escape(pod["page_url"])}">'
-            f'{escape(pod_name)}</a></td><td class="mg">{escape(caffeine(pod))}</td></tr>\n'
+            f"<tr><td>{escape(range_name)}</td><td>{pod_cell(pod_name, pod)}</td>"
+            f'<td class="mg">{escape(caffeine(pod))}</td></tr>\n'
             for range_name, pods in sorted(ranges.items())
             for pod_name, pod in sorted(pods.items())
         )

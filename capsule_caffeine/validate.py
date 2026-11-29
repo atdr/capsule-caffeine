@@ -39,7 +39,9 @@ def problems(document: dict) -> list[str]:
 
     market = market_name(document)
     for line, ranges in document["lines"].items():
-        pods = line_pods(ranges)
+        # Pods carried from the previous build were checked then, and counting them would hide
+        # a listing page that came back short.
+        pods = {n: p for n, p in line_pods(ranges).items() if "unlisted_since" not in p}
         min_pods = MIN_PODS.get(line, 1)
         if len(pods) < min_pods:
             found.append(f"{line}: only {len(pods)} pods, expected at least {min_pods}")
