@@ -319,7 +319,8 @@ def scrape_market(
             for range_ in market[line]
             for pod in range_.pods
         }
-        budget = max(MAX_FAILED_PAGES, math.ceil(MAX_FAILED_SHARE * len(pages)))
+        # Rounded down: a budget may not exceed both the page count and the share.
+        budget = max(MAX_FAILED_PAGES, math.floor(MAX_FAILED_SHARE * len(pages)))
         if len(line_failed) > budget:
             raise PageError(
                 f"{locale} {line}: {len(line_failed)} of {len(pages)} product pages failed "
@@ -358,7 +359,9 @@ def _stale_pod(locale: str, queued: _Queued, previous: "PreviousBuild", today: d
             extra={"kind": "stale"},
         )
         return None
-    # Still listed, so not unlisted, whatever the previous build said.
+    # Still listed, so not unlisted, whatever the previous build said. Settled either way, so
+    # carry_unlisted does not bring it back as unlisted once it is dropped here.
+    previous.settle(match)
     listed = dataclasses.replace(match.pod, unlisted_since=None, page_url=queued.url)
     pod = carried(listed, STALE_SINCE, today)
     if pod is None:

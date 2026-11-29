@@ -7,7 +7,7 @@ from datetime import date
 import pytest
 
 from capsule_caffeine import cli, scrape
-from capsule_caffeine.carry import RETENTION, STALE_SINCE, PreviousBuild
+from capsule_caffeine.carry import RETENTION, STALE_SINCE, PreviousBuild, carry_unlisted
 from capsule_caffeine.diff import compare, summary
 from capsule_caffeine.document import entry_pod, market_document, pod_entry
 from capsule_caffeine.http import PageError
@@ -172,6 +172,33 @@ def test_a_stale_pod_keeps_its_date_until_four_weeks_have_passed(caplog):
     assert market["Original"][0].pods[0].stale_since is None
 
 
+def test_a_pod_dropped_at_the_end_of_its_stale_period_is_not_kept_as_unlisted():
+    since = "2026-11-02"
+    previous = PreviousBuild(
+        previous_doc(
+            {
+                "Original": {
+                    "Espresso": {
+                        "Ristretto": {
+                            **entry("1000.80"),
+                            "page_url": RISTRETTO,
+                            "stale_since": since,
+                        },
+                        "Arpeggio": {**entry("1001.80", 60), "page_url": ARPEGGIO},
+                    }
+                }
+            }
+        )
+    )
+    today = date.fromisoformat(since) + RETENTION[STALE_SINCE]
+    session = FlakySession(tw_pages(), {RISTRETTO: 2})
+    market = scrape_market(session, "tw", ["Original"], previous=previous, today=today)
+    market = carry_unlisted("tw", market, previous, today)
+    pods = [pod.name for range_ in market["Original"] for pod in range_.pods]
+    # Still on the listing, so dropping it is final: it does not come back as unlisted.
+    assert "Ristretto" not in pods
+
+
 def test_without_a_previous_build_a_page_that_fails_twice_fails_the_run():
     session = FlakySession(tw_pages(), {RISTRETTO: 2})
     with pytest.raises(PageError) as caught:
@@ -223,6 +250,31 @@ def test_more_failed_pages_than_the_budget_fail_the_run():
     message = str(caught.value)
     assert message.startswith("tw Original: 4 of 5 product pages failed twice, more than the 3")
     assert all(DOMAIN + url in message for url in urls[:4])
+
+
+def test_the_share_budget_is_rounded_down():
+    # 5% of 61 pages is 3.05, so the budget stays 3 and a fourth failed page fails the run.
+    categories = [category("tw", "capsule-range-espressos", "Espresso")]
+    urls = [f"/p/pod-{i}" for i in range(61)]
+    products = [
+        product("tw", url, ["capsule-range-espressos"], pid=f"{i}.80") for i, url in enumerate(urls)
+    ]
+    pages = {LISTING: listing_page(categories, products)}
+    pages |= {DOMAIN + url: product_page(url, ["Caffeine 60 mg"]) for url in urls}
+    previous = PreviousBuild(
+        previous_doc(
+            {
+                "Original": {
+                    "Espresso": {
+                        u: {**entry(f"{i}.80"), "page_url": DOMAIN + u} for i, u in enumerate(urls)
+                    }
+                }
+            }
+        )
+    )
+    four = FlakySession(pages, {DOMAIN + url: 2 for url in urls[:4]})
+    with pytest.raises(PageError, match="4 of 61 product pages failed twice, more than the 3"):
+        scrape_market(four, "tw", ["Original"], previous=previous, today=TODAY)
 
 
 def test_a_failed_listing_page_still_fails_the_run():

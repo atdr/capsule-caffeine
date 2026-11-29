@@ -44,6 +44,9 @@ class PreviousBuild:
     def __init__(self, document: dict | None = None) -> None:
         self.lines: dict[str, list[PreviousPod]] = {}
         self._index: dict[tuple[str, str, str], PreviousPod] = {}
+        # Pods the scrape has already dealt with although the listing did not name them, such
+        # as one dropped at the end of its stale period: never carried again as unlisted.
+        self._settled: set[int] = set()
         for line, ranges in (document or {}).get("lines", {}).items():
             by_name: dict[str, PreviousPod] = {}
             for range_name, pods in ranges.items():
@@ -55,6 +58,13 @@ class PreviousBuild:
             for found in self.lines[line]:
                 for key in ("id", "page_url", "name"):
                     self._index.setdefault((line, key, getattr(found.pod, key)), found)
+
+    def settle(self, found: PreviousPod) -> None:
+        """Mark `found` as dealt with, so it is not carried as unlisted."""
+        self._settled.add(id(found))
+
+    def settled(self, found: PreviousPod) -> bool:
+        return id(found) in self._settled
 
     def find(
         self,
@@ -101,7 +111,7 @@ def carry_unlisted(
         for range_ in ranges:
             by_name.setdefault(range_.name, range_)
         for gone in previous.lines.get(line, []):
-            if id(gone) in listed:
+            if id(gone) in listed or previous.settled(gone):
                 continue
             pod = carried(gone.pod, UNLISTED_SINCE, today)
             if pod is None:
