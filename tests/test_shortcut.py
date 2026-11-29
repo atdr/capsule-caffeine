@@ -105,3 +105,53 @@ def test_problems_catch_a_bad_input_type():
     ask["WFWorkflowActionParameters"]["WFInputType"] = "Nubmer"
 
     assert any("WFInputType 'Nubmer' is not one of" in p for p in shortcut.problems(built))
+
+
+def alerts(steps):
+    return [
+        a["WFWorkflowActionParameters"]
+        for a in steps
+        if a["WFWorkflowActionIdentifier"].endswith("alert")
+    ]
+
+
+def test_missing_data_is_not_reported_as_an_outdated_shortcut():
+    steps = shortcut.build()["WFWorkflowActions"]
+    ids = identifiers(shortcut.build())
+    loaded = next(
+        a["WFWorkflowActionParameters"]
+        for a in conditionals(steps)
+        if a["WFWorkflowActionParameters"]["GroupingIdentifier"] == shortcut.uid("if loaded")
+    )
+    assert loaded["WFCondition"] == shortcut.HAS_ANY_VALUE
+    assert loaded["WFInput"]["Variable"]["Value"]["OutputName"] == "schema"
+
+    update, missing = alerts(steps)
+    assert update["WFAlertActionTitle"] == "Please update this Shortcut"
+    assert missing["WFAlertActionTitle"] == "Couldn't load capsule data"
+    # The update alert is in the "has a value" branch; the market alert is after Otherwise.
+    update_at = ids.index("alert")
+    missing_at = ids.index("alert", update_at + 1)
+    otherwise_at = next(
+        i
+        for i, a in enumerate(steps)
+        if a["WFWorkflowActionParameters"].get("GroupingIdentifier") == loaded["GroupingIdentifier"]
+        and a["WFWorkflowActionParameters"]["WFControlFlowMode"] == 1
+    )
+    assert update_at < otherwise_at < missing_at
+    assert ids[missing_at + 1] == "exit"
+
+
+def test_missing_data_alert_names_the_market_the_user_gave():
+    steps = shortcut.build()["WFWorkflowActions"]
+    message = alerts(steps)[1]["WFAlertActionMessage"]["Value"]
+    (reference,) = message["attachmentsByRange"].values()
+    market = next(a for a in steps if a["WFWorkflowActionIdentifier"].endswith("gettext"))
+    assert reference["OutputUUID"] == market["WFWorkflowActionParameters"]["UUID"]
+    assert "lower case" in message["string"]
+
+
+def test_import_question_asks_for_a_lower_case_market():
+    question = shortcut.build()["WFWorkflowImportQuestions"][0]
+    assert "lower case" in question["Text"]
+    assert question["DefaultValue"] == "tw"
