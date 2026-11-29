@@ -100,14 +100,15 @@ def load_previous(root: Path | None, locale: str) -> PreviousBuild | None:
         log.error("previous build %s is not a directory", root)
         return None
     path = root / locale / FILENAME
+    if not path.exists():
+        log.info("no previous build at %s: nothing to carry forward", path)
+        return PreviousBuild()
     try:
-        document = read_json(path)
+        # Read even if it holds `null`: only a missing file is a first run.
+        document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         log.error("cannot read previous build %s: %r", path, error)
         return None
-    if document is None:
-        log.info("no previous build at %s: nothing to carry forward", path)
-        return PreviousBuild()
     bad = schema_problems(document)
     if not bad and document["source"]["locales"] != [locale]:
         bad = [f"source/locales: not [{locale!r}]"]

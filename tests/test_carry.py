@@ -266,6 +266,8 @@ def test_scrape_without_previous_is_unchanged(original_tw, monkeypatch, tmp_path
     [
         None,
         "<html>Service Unavailable</html>",
+        # A file holding null is broken, not a first run.
+        "null",
         {"schema": 1},
         previous_doc({"Original": {"Espresso": {"Bica": entry("1.80")}}}, locale="sg"),
     ],
