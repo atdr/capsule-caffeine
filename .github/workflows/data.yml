@@ -175,8 +175,10 @@ jobs:
             # A second run on the same day: keep what the first one reported.
             gh release view "$tag" --json body --jq .body > existing-notes.md
             { cat existing-notes.md; printf '\n---\n\n'; cat release-notes.md; } > notes.md
-            gh release upload "$tag" ./*-capsules.json --clobber
+            # Notes first: if the upload then fails, the assets still differ from dist, so the
+            # next run retries. The other order would lose these notes for good.
             gh release edit "$tag" --notes-file notes.md
+            gh release upload "$tag" ./*-capsules.json --clobber
           else
             # Never "latest": that stays the newest code release.
             # No --target, so the tag lands on the default branch. Tagging the
