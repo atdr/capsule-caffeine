@@ -68,11 +68,16 @@ class Pod:
     image_url: str
     page_url: str
     caffeine_range_mg: tuple[float, float] | None = None
+    # The date of the first build that no longer found the pod in its market's listing. Only a pod
+    # carried forward from the previous build (see carry.py) has one.
+    unlisted_since: str | None = None
 
 
 @dataclass
 class Range:
-    slug: str
+    # None for a range carried forward from the previous build that the market no longer lists,
+    # since a published file keeps range names only.
+    slug: str | None
     name: str
     pods: list[Pod] = field(default_factory=list)
 

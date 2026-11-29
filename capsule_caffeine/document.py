@@ -17,7 +17,24 @@ def pod_entry(pod: Pod) -> dict:
     }
     if pod.caffeine_range_mg:
         entry["caffeine_range_mg"] = list(pod.caffeine_range_mg)
+    if pod.unlisted_since:
+        entry["unlisted_since"] = pod.unlisted_since
     return entry
+
+
+def entry_pod(name: str, entry: dict) -> Pod:
+    """The Pod a market file's entry was built from: the inverse of `pod_entry`."""
+    low_high = entry.get("caffeine_range_mg")
+    return Pod(
+        name=name,
+        # Market files always have one; it is optional only for the merged file.
+        id=entry.get("id") or name,
+        caffeine_mg=entry["caffeine_mg"],
+        image_url=entry["image_url"],
+        page_url=entry["page_url"],
+        caffeine_range_mg=tuple(low_high) if low_high else None,
+        unlisted_since=entry.get("unlisted_since"),
+    )
 
 
 def document(lines: dict[str, dict], locales: list[str], generated_at: str, **source) -> dict:

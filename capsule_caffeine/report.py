@@ -12,6 +12,7 @@ DISAGREEMENT = "disagreement"
 KNOWN_EXCEPTION = "known-exception"
 MERGED_PROBLEM = "merged-problem"
 ERROR = "error"
+UNLISTED = "unlisted"
 OTHER = "other"
 
 # kind: (heading, what to do about it, shown open)
@@ -31,6 +32,11 @@ KINDS = {
     OTHER: ("Other warnings", "", True),
     NO_CAFFEINE: ("Pods with no caffeine value", "", False),
     DISAGREEMENT: ("Markets that disagree on a figure", "", False),
+    UNLISTED: (
+        "Pods newly gone from the listing",
+        "They are kept, marked `unlisted_since`, and dropped after 3 months.",
+        False,
+    ),
 }
 
 

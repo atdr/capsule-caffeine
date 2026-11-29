@@ -55,7 +55,12 @@
         },
         "image_url": { "type": "string", "format": "uri" },
         "page_url": { "type": "string", "format": "uri" },
-        "available_in": { "type": "array", "items": { "type": "string" } }
+        "available_in": { "type": "array", "items": { "type": "string" } },
+        "unlisted_since": {
+          "type": "string",
+          "format": "date",
+          "description": "Date of the first build that no longer found the pod in the listing; it is kept for a while because people still have it"
+        }
       }
     }
   }

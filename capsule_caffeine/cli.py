@@ -4,10 +4,11 @@ import argparse
 import json
 import logging
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from . import shortcut as nespresso_log
+from .carry import PreviousBuild, carry_unlisted
 from .diff import compare, summary
 from .document import market_document
 from .http import make_session
@@ -15,7 +16,7 @@ from .merge import merge_markets
 from .report import Collector, annotations, write_markdown
 from .scrape import LINES, LOCALES, scrape_market
 from .site import build_site
-from .validate import problems, stale_exceptions
+from .validate import problems, schema_problems, stale_exceptions
 
 FILENAME = "capsules.json"
 MERGED = "merged"
@@ -55,12 +56,20 @@ def scrape_all(args: argparse.Namespace) -> int:
     locales = args.locale or list(LOCALES)
     lines = args.line or list(LINES)
     generated_at = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    # Read before scraping, so a bad previous build fails in seconds, not after the scrape.
+    previous = {}
+    for locale in locales:
+        previous[locale] = load_previous(args.previous, locale)
+        if previous[locale] is None:
+            return 1
+    today = date.fromisoformat(generated_at[:10])
     session = make_session()
 
     markets = {}
     failed = False
     for locale in locales:
-        markets[locale] = scrape_market(session, locale, lines, args.delay)
+        scraped = scrape_market(session, locale, lines, args.delay)
+        markets[locale] = carry_unlisted(locale, scraped, previous[locale], today)
         doc = market_document(locale, markets[locale], generated_at)
         for problem in problems(doc):
             log.error("%s: %s", locale, problem)
@@ -76,6 +85,37 @@ def scrape_all(args: argparse.Namespace) -> int:
             log.warning("%s: %s", MERGED, problem, extra={"kind": "merged-problem"})
         write_json(args.out / MERGED / FILENAME, merged)
     return 1 if failed else 0
+
+
+def load_previous(root: Path | None, locale: str) -> PreviousBuild | None:
+    """The market's previous build in `root` (laid out like dist/), or None if it is unusable.
+
+    A missing directory is a mistake, but a missing market file is a first run, which simply
+    carries nothing. A broken file must not pass for no pods at all: every pod it held would
+    then be dropped instead of carried.
+    """
+    if root is None:
+        return PreviousBuild()
+    if not root.is_dir():
+        log.error("previous build %s is not a directory", root)
+        return None
+    path = root / locale / FILENAME
+    if not path.exists():
+        log.info("no previous build at %s: nothing to carry forward", path)
+        return PreviousBuild()
+    try:
+        # Read even if it holds `null`: only a missing file is a first run.
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        log.error("cannot read previous build %s: %r", path, error)
+        return None
+    bad = schema_problems(document)
+    if not bad and document["source"]["locales"] != [locale]:
+        bad = [f"source/locales: not [{locale!r}]"]
+    if bad:
+        log.error("previous build %s is not a %s file: %s", path, locale, "; ".join(bad))
+        return None
+    return PreviousBuild(document)
 
 
 def builds(root: Path) -> dict[str, Path]:
@@ -150,6 +190,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     scrape_cmd.add_argument(
         "--delay", type=float, default=0.3, help="seconds between product pages (default: 0.3)"
+    )
+    scrape_cmd.add_argument(
+        "--previous",
+        type=Path,
+        metavar="DIR",
+        help="the previous build, laid out like dist/ (<market>/capsules.json), usually the live "
+        "site: pods gone from a listing are carried from it, marked unlisted_since",
     )
     scrape_cmd.add_argument(
         "--report",
