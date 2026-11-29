@@ -1,15 +1,18 @@
 import pytest
+import requests
 
-from capsule_caffeine.http import PageError, extract_embedded_json
+from capsule_caffeine.http import PageError, extract_embedded_json, fetch_embedded_json
 from capsule_caffeine.scrape import (
     DOMAIN,
+    PRODUCT_SELECTOR,
     parse_caffeine,
     range_categories,
     scrape_line,
+    scrape_pod,
     tidy_name,
 )
 
-from .conftest import category, component_page
+from .conftest import FakeSession, category, component_page, product, product_page
 
 
 def test_extract_embedded_json_reads_the_script_after_the_div():
@@ -188,3 +191,69 @@ def test_range_categories_skip_unnamed_badges():
     espresso = category("sg", "capsule-range-espresso", "Espresso")
     badge = category("sg", "capsule-range-label-limited-edition", None)
     assert range_categories([espresso, badge]) == [espresso]
+
+
+def _error_for(pages: dict[str, str], url: str, call) -> PageError:
+    with pytest.raises(PageError) as caught:
+        call(FakeSession(pages))
+    assert str(caught.value).startswith(url)
+    return caught.value
+
+
+@pytest.mark.parametrize(
+    "html, expected",
+    [
+        ('<div id="respProductDetailPDPCapsule-1"></div><script>{"a": }</script>', "invalid JSON"),
+        (component_page("respProductDetailPDPCapsule", {"configuration": {}}), "'eCommerceData'"),
+        (
+            component_page(
+                "respProductDetailPDPCapsule",
+                {"configuration": {"eCommerceData": {"product": {"ingredients": []}}}},
+            ),
+            "'name'",
+        ),
+    ],
+)
+def test_scrape_pod_errors_name_the_url(html, expected):
+    url = f"{DOMAIN}/p/ristretto"
+    item = product("tw", "/p/ristretto", ["capsule-range-espressos"])
+    error = _error_for({url: html}, url, lambda session: scrape_pod(session, item))
+    assert expected in str(error)
+
+
+def test_scrape_pod_error_for_a_missing_image_names_the_url():
+    url = f"{DOMAIN}/p/ristretto"
+    page = component_page(
+        "respProductDetailPDPCapsule",
+        {"configuration": {"eCommerceData": {"product": {"name": "A", "ingredients": []}}}},
+    )
+    item = product("tw", "/p/ristretto", ["capsule-range-espressos"], image=None)
+    error = _error_for({url: page}, url, lambda session: scrape_pod(session, item))
+    assert "'image'" in str(error)
+
+
+def test_scrape_pod_error_for_a_missing_internationalId_names_the_url():
+    url = f"{DOMAIN}/p/ristretto"
+    item = product("tw", "/p/ristretto", ["capsule-range-espressos"])
+    del item["internationalId"]
+    page = product_page("Ristretto", ["Per serving of caffeine is 120mg/25ml"])
+    error = _error_for({url: page}, url, lambda session: scrape_pod(session, item))
+    assert "internationalId" in str(error)
+
+
+def test_scrape_line_errors_name_the_listing_url():
+    url = f"{DOMAIN}/tw/en/order/capsules/original"
+    page = component_page("respProductListPLPCapsule", {"configuration": {}})
+    error = _error_for({url: page}, url, lambda session: scrape_line(session, "tw", "Original"))
+    assert "'eCommerceData'" in str(error)
+
+
+def test_fetch_errors_name_the_url():
+    class Failing:
+        def get(self, url, timeout=None):
+            raise requests.ConnectionError("connection refused")
+
+    url = f"{DOMAIN}/p/ristretto"
+    with pytest.raises(PageError, match="connection refused") as caught:
+        fetch_embedded_json(Failing(), url, PRODUCT_SELECTOR)
+    assert str(caught.value).startswith(url)

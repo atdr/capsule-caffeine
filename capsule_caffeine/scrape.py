@@ -9,7 +9,7 @@ from itertools import pairwise
 
 import requests
 
-from .http import fetch_embedded_json
+from .http import fetch_embedded_json, naming_url
 
 DOMAIN = "https://www.nespresso.com"
 LISTING_SELECTOR = "div[id^=respProductListPLPCapsule]+script"
@@ -181,16 +181,17 @@ def image_url(item: dict, product: dict) -> str:
 def scrape_pod(session: requests.Session, item: dict) -> Pod:
     page_url = DOMAIN + item["url"]
     page = fetch_embedded_json(session, page_url, PRODUCT_SELECTOR)
-    product = page["configuration"]["eCommerceData"]["product"]
-    caffeine_mg, caffeine_range_mg = parse_caffeine(product)
-    pod = Pod(
-        name=tidy_name(product["name"]),
-        id=item["internationalId"],
-        caffeine_mg=caffeine_mg,
-        image_url=image_url(item, product),
-        page_url=page_url,
-        caffeine_range_mg=caffeine_range_mg,
-    )
+    with naming_url(page_url):
+        product = page["configuration"]["eCommerceData"]["product"]
+        caffeine_mg, caffeine_range_mg = parse_caffeine(product)
+        pod = Pod(
+            name=tidy_name(product["name"]),
+            id=item["internationalId"],
+            caffeine_mg=caffeine_mg,
+            image_url=image_url(item, product),
+            page_url=page_url,
+            caffeine_range_mg=caffeine_range_mg,
+        )
     if pod.caffeine_mg is None:
         log.warning("No caffeine value for %s (%s)", pod.name, page_url)
     log.info("  %s: %s mg", pod.name, pod.caffeine_mg)
@@ -201,9 +202,15 @@ def scrape_line(
     session: requests.Session, locale: str, line: str, delay_s: float = 0.0
 ) -> list[Range]:
     listing_url = DOMAIN + LINES[line].format(locale=locale)
-    data = fetch_embedded_json(session, listing_url, LISTING_SELECTOR)["configuration"][
-        "eCommerceData"
-    ]
+    page = fetch_embedded_json(session, listing_url, LISTING_SELECTOR)
+    with naming_url(listing_url):
+        return _scrape_ranges(session, locale, line, page, delay_s)
+
+
+def _scrape_ranges(
+    session: requests.Session, locale: str, line: str, page: dict, delay_s: float
+) -> list[Range]:
+    data = page["configuration"]["eCommerceData"]
     # A pod listed in several ranges is fetched once.
     pods_by_url: dict[str, Pod] = {}
     ranges = []
