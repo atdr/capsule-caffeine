@@ -34,6 +34,7 @@ jobs:
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
       publish: ${{ steps.diff.outputs.publish }}
+      snapshot: ${{ steps.release.outputs.snapshot }}
       ref: ${{ steps.ref.outputs.ref }}
       ref_name: ${{ steps.ref.outputs.ref_name }}
     steps:
@@ -80,6 +81,35 @@ jobs:
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare with the newest data release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The snapshot is decided against the last data release, not the live site: a
+          # deploy that succeeded before its release failed leaves the site current, so
+          # comparing with it would never retry the release.
+          tag=$(gh release list --limit 100 --json tagName \
+            --jq '[.[].tagName | select(startswith("data-"))] | sort | last // empty')
+          rm -rf release release-assets
+          status=0
+          if [ -n "$tag" ]; then
+            gh release download "$tag" --pattern '*-capsules.json' --dir release-assets
+            for file in release-assets/*-capsules.json; do
+              market=$(basename "$file" -capsules.json)
+              mkdir -p "release/$market"
+              cp "$file" "release/$market/capsules.json"
+            done
+          fi
+          uv run capsule-caffeine diff release dist > release-notes.md || status=$?
+          [ "$status" -le 1 ] || exit "$status"
+          snapshot=$([ "$status" -eq 1 ] && echo true || echo false)
+          echo "snapshot=$snapshot" >> "$GITHUB_OUTPUT"
+          if [ "$snapshot" = true ] && [ "${{ steps.diff.outputs.changed }}" != true ]; then
+            echo "The live site is current but ${tag:-no data release} is not: releasing the catch up." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Build the site
         if: steps.diff.outputs.publish == 'true'
         run: uv run capsule-caffeine site dist -o site
@@ -87,13 +117,13 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
-      - if: steps.diff.outputs.changed == 'true'
+      - if: steps.release.outputs.snapshot == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: snapshot
           path: |
             dist
-            notes.md
+            release-notes.md
 
   deploy:
     name: deploy to Pages
@@ -115,7 +145,12 @@ jobs:
     name: publish the dated data release
     needs: [build, deploy]
     timeout-minutes: 10
-    if: needs.build.outputs.changed == 'true'
+    # Deploy is skipped when the live site is already current, which is the case this job
+    # exists to catch up on, so a skipped deploy must not skip the release. A failed one must.
+    if: >-
+      !cancelled() && needs.build.result == 'success'
+      && needs.build.outputs.snapshot == 'true'
+      && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,10 +170,15 @@ jobs:
             cp "$file" "$(basename "$(dirname "$file")")-capsules.json"
           done
           # The tag cannot say which code built the data (see below), so the notes do.
-          printf '\nBuilt with %s (%s).\n' "$REF_NAME" "$REF" >> notes.md
+          printf '\nBuilt with %s (%s).\n' "$REF_NAME" "$REF" >> release-notes.md
           if gh release view "$tag" > /dev/null 2>&1; then
-            gh release upload "$tag" ./*-capsules.json --clobber
+            # A second run on the same day: keep what the first one reported.
+            gh release view "$tag" --json body --jq .body > existing-notes.md
+            { cat existing-notes.md; printf '\n---\n\n'; cat release-notes.md; } > notes.md
+            # Notes first: if the upload then fails, the assets still differ from dist, so the
+            # next run retries. The other order would lose these notes for good.
             gh release edit "$tag" --notes-file notes.md
+            gh release upload "$tag" ./*-capsules.json --clobber
           else
             # Never "latest": that stays the newest code release.
             # No --target, so the tag lands on the default branch. Tagging the
@@ -147,5 +187,5 @@ jobs:
             # there needs the `workflows` permission, which GITHUB_TOKEN cannot
             # be granted.
             gh release create "$tag" ./*-capsules.json --latest=false \
-              --title "Data $(date -u +%F)" --notes-file notes.md
+              --title "Data $(date -u +%F)" --notes-file release-notes.md
           fi
