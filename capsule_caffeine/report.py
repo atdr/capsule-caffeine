@@ -11,10 +11,12 @@ NO_CAFFEINE = "no-caffeine"
 DISAGREEMENT = "disagreement"
 KNOWN_EXCEPTION = "known-exception"
 MERGED_PROBLEM = "merged-problem"
+ERROR = "error"
 OTHER = "other"
 
 # kind: (heading, what to do about it, shown open)
 KINDS = {
+    ERROR: ("Errors", "These stop the data from being published.", True),
     UNMAPPED_RANGE: ("Unmapped ranges", "Add each slug to `ranges.json`.", True),
     KNOWN_EXCEPTION: (
         "Known exceptions that no longer apply",
@@ -39,14 +41,17 @@ class Entry:
 
 
 class Collector(logging.Handler):
-    """Keeps every warning logged under `capsule_caffeine`, by the `kind` it was logged with."""
+    """Keeps every warning logged under `capsule_caffeine`, by the `kind` it was logged with.
+
+    Errors are kept too, under their own kind, so a failed run says why in the same report.
+    """
 
     def __init__(self) -> None:
         super().__init__(level=logging.WARNING)
         self.warnings: list[Entry] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        kind = getattr(record, "kind", OTHER)
+        kind = ERROR if record.levelno >= logging.ERROR else getattr(record, "kind", OTHER)
         self.warnings.append(Entry(kind if kind in KINDS else OTHER, record.getMessage()))
 
 
@@ -79,11 +84,12 @@ def markdown(warnings: list[Entry]) -> str:
 
 
 def annotations(warnings: list[Entry]) -> list[str]:
-    """GitHub Actions `::warning::` commands for the warnings that need action."""
+    """GitHub Actions `::error::` and `::warning::` commands for what needs action."""
     return [
-        f"::warning title={KINDS[w.kind][0]}::{_escape(w.message)}"
+        f"::{'error' if w.kind == ERROR else 'warning'} title={KINDS[w.kind][0]}::"
+        f"{_escape(w.message)}"
         for w in warnings
-        if w.kind in (UNMAPPED_RANGE, KNOWN_EXCEPTION)
+        if w.kind in (ERROR, UNMAPPED_RANGE, KNOWN_EXCEPTION)
     ]
 
 

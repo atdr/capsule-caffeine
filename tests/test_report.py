@@ -48,6 +48,21 @@ def test_annotations_cover_only_what_needs_action():
     assert annotations(found) == ["::warning title=Unmapped ranges::100%25 unmapped%0Asecond line"]
 
 
+def test_errors_get_their_own_kind_and_an_error_annotation():
+    collector = Collector()
+    log.addHandler(collector)
+    try:
+        log.warning("tw: no caffeine value", extra={"kind": "no-caffeine"})
+        log.error("tw: only 3 pods", extra={"kind": "no-caffeine"})
+    finally:
+        log.removeHandler(collector)
+    text = markdown(collector.warnings)
+    assert "### Errors (1)" in text
+    assert "- tw: only 3 pods" in text
+    assert "Other warnings" not in text
+    assert annotations(collector.warnings) == ["::error title=Errors::tw: only 3 pods"]
+
+
 def test_scrape_writes_the_report(original_tw, monkeypatch, tmp_path, capsys):
     original_tw.pages[f"{DOMAIN}/p/arpeggio"] = product_page("ARPEGGIO", ["Net weight"])
     monkeypatch.setattr(cli, "make_session", lambda: original_tw)
@@ -63,7 +78,10 @@ def test_scrape_writes_the_report(original_tw, monkeypatch, tmp_path, capsys):
     text = report.read_text(encoding="utf-8")
     assert "<summary>Pods with no caffeine value (1)</summary>" in text
     assert f"No caffeine value for Arpeggio ({DOMAIN}/p/arpeggio)" in text
-    assert capsys.readouterr().out == ""
+    assert "### Errors (1)" in text
+    assert capsys.readouterr().out == (
+        "::error title=Errors::tw: Original: only 2 pods, expected at least 10\n"
+    )
     assert not [
         h for h in logging.getLogger("capsule_caffeine").handlers if isinstance(h, Collector)
     ]
