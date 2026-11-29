@@ -61,10 +61,10 @@ no caffeine values; `uk`, `us`, `ca` and `ie` run a different site. With several
 markets it also writes `dist/merged/capsules.json`. That file is experimental:
 pods are matched by name across markets, and ranges are renamed through
 [`ranges.json`](capsule_caffeine/ranges.json). New range slugs show up as
-warnings and need adding there. `--report warnings.md` also writes every
-warning of the run to a Markdown file, with what needs action listed first and
-the steady state collapsed, and `--github-annotations` prints a `::warning::`
-line for each warning that needs action.
+warnings and need adding there. `--report warnings.md` also writes every warning
+of the run to a Markdown file, with what needs action listed first and the
+steady state collapsed, and `--github-annotations` prints a `::warning::` line
+for each warning that needs action.
 
 Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 
