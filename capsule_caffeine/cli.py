@@ -12,6 +12,7 @@ from .diff import compare, summary
 from .document import market_document
 from .http import make_session
 from .merge import merge_markets
+from .report import Collector, annotations, write_markdown
 from .scrape import LINES, LOCALES, scrape_market
 from .site import build_site
 from .validate import problems, stale_exceptions
@@ -33,7 +34,24 @@ def read_json(path: Path) -> dict | None:
 
 
 def scrape(args: argparse.Namespace) -> int:
-    """Write <out>/<locale>/capsules.json per market, plus <out>/merged/ for several."""
+    """Write <out>/<locale>/capsules.json per market, plus <out>/merged/ for several.
+
+    With --report, also write the warnings as Markdown, even when the scrape fails part way.
+    """
+    collector = Collector()
+    log.addHandler(collector)
+    try:
+        return scrape_all(args)
+    finally:
+        log.removeHandler(collector)
+        if args.report:
+            write_markdown(args.report, collector.warnings)
+        if args.github_annotations:
+            for command in annotations(collector.warnings):
+                print(command)
+
+
+def scrape_all(args: argparse.Namespace) -> int:
     locales = args.locale or list(LOCALES)
     lines = args.line or list(LINES)
     generated_at = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -48,14 +66,14 @@ def scrape(args: argparse.Namespace) -> int:
             log.error("%s: %s", locale, problem)
             failed = True
         for stale in stale_exceptions(doc):
-            log.warning("%s: %s", locale, stale)
+            log.warning("%s: %s", locale, stale, extra={"kind": "known-exception"})
         write_json(args.out / locale / FILENAME, doc)
 
     if len(markets) > 1:
         merged = merge_markets(markets, generated_at)
         # The merged file is experimental, so its problems never block a publish.
         for problem in problems(merged):
-            log.warning("%s: %s", MERGED, problem)
+            log.warning("%s: %s", MERGED, problem, extra={"kind": "merged-problem"})
         write_json(args.out / MERGED / FILENAME, merged)
     return 1 if failed else 0
 
@@ -132,6 +150,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     scrape_cmd.add_argument(
         "--delay", type=float, default=0.3, help="seconds between product pages (default: 0.3)"
+    )
+    scrape_cmd.add_argument(
+        "--report",
+        type=Path,
+        help="write the warnings as Markdown to this file, for $GITHUB_STEP_SUMMARY",
+    )
+    scrape_cmd.add_argument(
+        "--github-annotations",
+        action="store_true",
+        help="print a GitHub Actions ::warning:: line to stdout for each warning that needs action",
     )
     scrape_cmd.set_defaults(run=scrape)
 

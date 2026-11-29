@@ -87,7 +87,14 @@ def canonical_range(line: str, range_: Range, locale: str, range_map: dict) -> s
     line_map = range_map.get(line, {})
     if range_.slug in line_map:
         return line_map[range_.slug]
-    log.warning("Unmapped %s range %s (%r) in %s", line, range_.slug, range_.name, locale)
+    log.warning(
+        "Unmapped %s range %s (%r) in %s",
+        line,
+        range_.slug,
+        range_.name,
+        locale,
+        extra={"kind": "unmapped-range"},
+    )
     return range_.name
 
 
@@ -167,6 +174,7 @@ def merge_markets(
                             figure(pod.caffeine_mg, pod.caffeine_range_mg),
                             locale,
                             figure(entry.caffeine_mg, entry.caffeine_range_mg),
+                            extra={"kind": "disagreement"},
                         )
                     if replaces(entry, pod):
                         # A specific figure drops the band: a range means a midpoint.

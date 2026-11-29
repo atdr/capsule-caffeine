@@ -49,6 +49,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 ```sh
 uv run capsule-caffeine -v scrape          # all markets and lines, into dist/
 uv run capsule-caffeine scrape --locale tw --line Vertuo
+uv run capsule-caffeine scrape --report warnings.md  # warnings as Markdown
 uv run capsule-caffeine diff old-dist/ dist/   # release notes; exit 1 when changed
 uv run capsule-caffeine site dist/ -o site/    # static site for GitHub Pages
 ```
@@ -60,7 +61,10 @@ no caffeine values; `uk`, `us`, `ca` and `ie` run a different site. With several
 markets it also writes `dist/merged/capsules.json`. That file is experimental:
 pods are matched by name across markets, and ranges are renamed through
 [`ranges.json`](capsule_caffeine/ranges.json). New range slugs show up as
-warnings and need adding there.
+warnings and need adding there. `--report warnings.md` also writes every
+warning of the run to a Markdown file, with what needs action listed first and
+the steady state collapsed, and `--github-annotations` prints a `::warning::`
+line for each warning that needs action.
 
 Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 
