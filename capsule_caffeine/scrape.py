@@ -193,7 +193,9 @@ def scrape_pod(session: requests.Session, item: dict) -> Pod:
             caffeine_range_mg=caffeine_range_mg,
         )
     if pod.caffeine_mg is None:
-        log.warning("No caffeine value for %s (%s)", pod.name, page_url)
+        log.warning(
+            "No caffeine value for %s (%s)", pod.name, page_url, extra={"kind": "no-caffeine"}
+        )
     log.info("  %s: %s mg", pod.name, pod.caffeine_mg)
     return pod
 
