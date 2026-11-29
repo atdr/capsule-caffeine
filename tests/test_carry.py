@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from capsule_caffeine import cli
+from capsule_caffeine import cli, validate
 from capsule_caffeine.carry import (
     RETENTION,
     UNLISTED_SINCE,
@@ -332,6 +332,8 @@ def test_large_unlisted_counts_only_pods_that_were_listed():
 
 def test_scrape_fails_on_a_large_unlisting_unless_accepted(original_tw, monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "make_session", lambda: original_tw)
+    # The fixture is too small for the minimum pod check, which would fail both runs by itself.
+    monkeypatch.setitem(validate.MIN_PODS, "Original", 1)
     # Four listed pods last week, none of which the fixture lists now.
     names = ("Bica", "Lungo", "Cortado", "Corto")
     live = previous_doc({"Original": {"Espresso": {n: entry(f"{n}.80") for n in names}}})
@@ -345,7 +347,7 @@ def test_scrape_fails_on_a_large_unlisting_unless_accepted(original_tw, monkeypa
     # The files are still written, so the run can be inspected.
     assert (tmp_path / "dist" / "tw" / "capsules.json").exists()
 
-    scrape_tw(tmp_path, *args, "--accept-large-change")
+    assert scrape_tw(tmp_path, *args, "--accept-large-change") == 0
     report = (tmp_path / "r.md").read_text()
     assert "### Large share of pods newly unlisted (1)" in report
     assert "not published without" not in report

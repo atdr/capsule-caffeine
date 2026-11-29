@@ -7,7 +7,13 @@ from datetime import date
 import pytest
 
 from capsule_caffeine import cli, scrape
-from capsule_caffeine.carry import RETENTION, STALE_SINCE, PreviousBuild, carry_unlisted
+from capsule_caffeine.carry import (
+    RETENTION,
+    STALE_SINCE,
+    PreviousBuild,
+    carry_unlisted,
+    large_unlisted,
+)
 from capsule_caffeine.diff import compare, summary
 from capsule_caffeine.document import entry_pod, market_document, pod_entry
 from capsule_caffeine.http import PageError
@@ -197,6 +203,39 @@ def test_a_pod_dropped_at_the_end_of_its_stale_period_is_not_kept_as_unlisted():
     pods = [pod.name for range_ in market["Original"] for pod in range_.pods]
     # Still on the listing, so dropping it is final: it does not come back as unlisted.
     assert "Ristretto" not in pods
+
+
+def test_pods_dropped_at_the_end_of_their_stale_period_do_not_trip_the_alarm():
+    # Four listed pods last week, three of them stale since long enough to be dropped now.
+    categories = [category("tw", "capsule-range-espressos", "Espresso")]
+    urls = [f"/p/pod-{i}" for i in range(4)]
+    products = [
+        product("tw", url, ["capsule-range-espressos"], pid=f"{i}.80") for i, url in enumerate(urls)
+    ]
+    pages = {LISTING: listing_page(categories, products)}
+    pages |= {DOMAIN + url: product_page(url, ["Caffeine 60 mg"]) for url in urls}
+    since = "2026-10-01"
+    previous = PreviousBuild(
+        previous_doc(
+            {
+                "Original": {
+                    "Espresso": {
+                        u: {
+                            **entry(f"{i}.80"),
+                            "page_url": DOMAIN + u,
+                            **({"stale_since": since} if i < 3 else {}),
+                        }
+                        for i, u in enumerate(urls)
+                    }
+                }
+            }
+        )
+    )
+    session = FlakySession(pages, {DOMAIN + url: 2 for url in urls[:3]})
+    market = scrape_market(session, "tw", ["Original"], previous=previous, today=TODAY)
+    assert [pod.name for pod in market["Original"][0].pods] == ["/p/pod-3"]
+    # The listing still names all four, so none of them is newly unlisted.
+    assert large_unlisted("tw", market, previous) == []
 
 
 def test_without_a_previous_build_a_page_that_fails_twice_fails_the_run():
