@@ -6,8 +6,11 @@ marker saying why. The marker survives later builds, so its date is the first bu
 carried the pod, and once it is older than that marker's retention period the pod is dropped.
 A pod scraped again comes from the scrape, so the marker goes away by itself.
 
-There is one marker so far, `unlisted_since`, for a pod that has left its market's listing
-(#57). People still have it at home, and seasonal pods often come back.
+There are two markers. `unlisted_since` is for a pod that has left its market's listing
+(#57): people still have it at home, and seasonal pods often come back. `stale_since` is for
+a pod the listing still names but whose product page failed twice (#48); `scrape_market`
+carries it in place, and it is dropped sooner, as a page that keeps failing may belong to a
+discontinued capsule.
 """
 
 import dataclasses
@@ -19,9 +22,11 @@ from .document import entry_pod
 from .scrape import Pod, Range
 
 UNLISTED_SINCE = "unlisted_since"
+STALE_SINCE = "stale_since"
 # How long a carried pod is kept after its marker's date. Unlisted pods: 3 months (D6 in #56),
-# long enough for a seasonal capsule to come back.
-RETENTION = {UNLISTED_SINCE: timedelta(days=91)}
+# long enough for a seasonal capsule to come back. Stale pods: 4 weeks, four weekly runs
+# (D2 in #56).
+RETENTION = {UNLISTED_SINCE: timedelta(days=91), STALE_SINCE: timedelta(days=28)}
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +44,9 @@ class PreviousBuild:
     def __init__(self, document: dict | None = None) -> None:
         self.lines: dict[str, list[PreviousPod]] = {}
         self._index: dict[tuple[str, str, str], PreviousPod] = {}
+        # Pods the scrape has already dealt with although the listing did not name them, such
+        # as one dropped at the end of its stale period: never carried again as unlisted.
+        self._settled: set[int] = set()
         for line, ranges in (document or {}).get("lines", {}).items():
             by_name: dict[str, PreviousPod] = {}
             for range_name, pods in ranges.items():
@@ -50,6 +58,13 @@ class PreviousBuild:
             for found in self.lines[line]:
                 for key in ("id", "page_url", "name"):
                     self._index.setdefault((line, key, getattr(found.pod, key)), found)
+
+    def settle(self, found: PreviousPod) -> None:
+        """Mark `found` as dealt with, so it is not carried as unlisted."""
+        self._settled.add(id(found))
+
+    def settled(self, found: PreviousPod) -> bool:
+        return id(found) in self._settled
 
     def find(
         self,
@@ -96,7 +111,7 @@ def carry_unlisted(
         for range_ in ranges:
             by_name.setdefault(range_.name, range_)
         for gone in previous.lines.get(line, []):
-            if id(gone) in listed:
+            if id(gone) in listed or previous.settled(gone):
                 continue
             pod = carried(gone.pod, UNLISTED_SINCE, today)
             if pod is None:

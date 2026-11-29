@@ -11,7 +11,7 @@ from . import shortcut as nespresso_log
 from .carry import PreviousBuild, carry_unlisted
 from .diff import compare, summary
 from .document import market_document
-from .http import make_session
+from .http import PageError, make_session
 from .merge import merge_markets
 from .report import Collector, annotations, write_markdown
 from .scrape import LINES, LOCALES, scrape_market
@@ -68,7 +68,19 @@ def scrape_all(args: argparse.Namespace) -> int:
     markets = {}
     failed = False
     for locale in locales:
-        scraped = scrape_market(session, locale, lines, args.delay)
+        # Without --previous a page that fails twice fails the run: nothing to carry it from.
+        try:
+            scraped = scrape_market(
+                session,
+                locale,
+                lines,
+                args.delay,
+                previous[locale] if args.previous else None,
+                today,
+            )
+        except PageError as error:
+            log.error("%s", error)
+            return 1
         markets[locale] = carry_unlisted(locale, scraped, previous[locale], today)
         doc = market_document(locale, markets[locale], generated_at)
         for problem in problems(doc):
@@ -196,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         metavar="DIR",
         help="the previous build, laid out like dist/ (<market>/capsules.json), usually the live "
-        "site: pods gone from a listing are carried from it, marked unlisted_since",
+        "site: pods gone from a listing are carried from it, marked unlisted_since, and so are "
+        "pods whose page failed twice, marked stale_since",
     )
     scrape_cmd.add_argument(
         "--report",

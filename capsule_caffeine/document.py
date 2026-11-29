@@ -19,6 +19,8 @@ def pod_entry(pod: Pod) -> dict:
         entry["caffeine_range_mg"] = list(pod.caffeine_range_mg)
     if pod.unlisted_since:
         entry["unlisted_since"] = pod.unlisted_since
+    if pod.stale_since:
+        entry["stale_since"] = pod.stale_since
     return entry
 
 
@@ -34,6 +36,7 @@ def entry_pod(name: str, entry: dict) -> Pod:
         page_url=entry["page_url"],
         caffeine_range_mg=tuple(low_high) if low_high else None,
         unlisted_since=entry.get("unlisted_since"),
+        stale_since=entry.get("stale_since"),
     )
 
 

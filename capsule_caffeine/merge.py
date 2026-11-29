@@ -39,6 +39,8 @@ class MergedPod:
     page_url: str
     caffeine_range_mg: tuple[float, float] | None = None
     unlisted_since: str | None = None
+    # Follows the pod the figure is taken from: set when that figure is from an earlier build.
+    stale_since: str | None = None
     ranges: list[str] = field(default_factory=list)
     available_in: list[str] = field(default_factory=list)
 
@@ -80,6 +82,7 @@ class LinePods:
                 pod.page_url,
                 pod.caffeine_range_mg,
                 pod.unlisted_since,
+                pod.stale_since,
             )
             self.entries.append(entry)
         self.by_market_id[locale, pod.id] = entry
@@ -199,6 +202,7 @@ def merge_markets(
                         # A specific figure drops the band: a range means a midpoint.
                         entry.caffeine_mg = pod.caffeine_mg
                         entry.caffeine_range_mg = pod.caffeine_range_mg
+                        entry.stale_since = pod.stale_since
 
     lines: dict[str, dict] = {}
     for line, line_pods in merged.items():
@@ -216,6 +220,8 @@ def merge_markets(
                     pod_entry["caffeine_range_mg"] = list(entry.caffeine_range_mg)
                 if entry.unlisted_since:
                     pod_entry["unlisted_since"] = entry.unlisted_since
+                if entry.stale_since:
+                    pod_entry["stale_since"] = entry.stale_since
                 line_ranges.setdefault(range_name, {})[entry.name] = pod_entry
         lines[line] = line_ranges
     return document(lines, list(markets), generated_at, merged=True)
