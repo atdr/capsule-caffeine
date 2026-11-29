@@ -27,6 +27,12 @@ STALE_SINCE = "stale_since"
 # long enough for a seasonal capsule to come back. Stale pods: 4 weeks, four weekly runs
 # (D2 in #56).
 RETENTION = {UNLISTED_SINCE: timedelta(days=91), STALE_SINCE: timedelta(days=28)}
+# The alarm (#50): a market's line trips it when more than this share of the previous build's
+# listed pods is newly unlisted, which looks like a partial listing response and not a real
+# delisting. A line with fewer listed pods than the minimum is too small for a share to mean
+# anything (one pod is already 100%), so the alarm skips it.
+MAX_UNLISTED_SHARE = 0.25
+MIN_PODS_FOR_SHARE = 4
 
 log = logging.getLogger(__name__)
 
@@ -92,6 +98,79 @@ def carried(pod: Pod, marker: str, today: date) -> Pod | None:
     return dataclasses.replace(pod, **{marker: since})
 
 
+def gone_pods(
+    ranges: list[Range], before: list[PreviousPod], previous: PreviousBuild, line: str
+) -> list[PreviousPod]:
+    """The pods in `before` that the scraped `ranges` of `line` do not name.
+
+    Pods the scrape has settled (dropped at the end of their stale period) are on the listing,
+    so they are not gone either.
+    """
+    listed = set()
+    for range_ in ranges:
+        for pod in range_.pods:
+            if found := previous.find(line, pod_id=pod.id, name=pod.name):
+                listed.add(id(found))
+    return [found for found in before if id(found) not in listed and not previous.settled(found)]
+
+
+def large_unlisted(
+    locale: str, market: dict[str, list[Range]], previous: PreviousBuild
+) -> list[str]:
+    """A message for each line that lost a large share of its listed pods this build.
+
+    Counts the pods that would newly gain `unlisted_since`, against the previous build's pods
+    that were listed (those not already unlisted). Call it before `carry_unlisted`.
+    """
+    found = []
+    for line, ranges in market.items():
+        before = [p for p in previous.lines.get(line, []) if p.pod.unlisted_since is None]
+        newly = gone_pods(ranges, before, previous, line)
+        if len(before) >= MIN_PODS_FOR_SHARE and len(newly) / len(before) > MAX_UNLISTED_SHARE:
+            names = ", ".join(sorted(p.pod.name for p in newly))
+            found.append(
+                f"{locale} {line}: {len(newly)} of {len(before)} listed pods are newly unlisted "
+                f"({len(newly) / len(before):.0%}, limit {MAX_UNLISTED_SHARE:.0%}): {names}"
+            )
+    return found
+
+
+def large_lost_values(
+    locale: str, market: dict[str, list[Range]], previous: PreviousBuild
+) -> list[str]:
+    """A message for each line where a large share of last week's figures became null.
+
+    Counts the pods this build scraped with no caffeine value whose previous entry had one,
+    against the previous build's listed pods that had a value. A layout change on the product
+    pages reads this way. Call it before `carry_unlisted`.
+    """
+    found = []
+    for line, ranges in market.items():
+        before = [
+            p
+            for p in previous.lines.get(line, [])
+            if p.pod.unlisted_since is None and p.pod.caffeine_mg is not None
+        ]
+        had_value = {id(p) for p in before}
+        lost = sorted(
+            {
+                pod.name
+                for range_ in ranges
+                for pod in range_.pods
+                if pod.caffeine_mg is None
+                and (match := previous.find(line, pod_id=pod.id, name=pod.name))
+                and id(match) in had_value
+            }
+        )
+        if len(before) >= MIN_PODS_FOR_SHARE and len(lost) / len(before) > MAX_UNLISTED_SHARE:
+            found.append(
+                f"{locale} {line}: {len(lost)} of {len(before)} caffeine values became null "
+                f"({len(lost) / len(before):.0%}, limit {MAX_UNLISTED_SHARE:.0%}): "
+                + ", ".join(lost)
+            )
+    return found
+
+
 def carry_unlisted(
     locale: str, market: dict[str, list[Range]], previous: PreviousBuild, today: date
 ) -> dict[str, list[Range]]:
@@ -102,17 +181,10 @@ def carry_unlisted(
     Lines not scraped this time are not touched.
     """
     for line, ranges in market.items():
-        listed = set()
-        for range_ in ranges:
-            for pod in range_.pods:
-                if found := previous.find(line, pod_id=pod.id, name=pod.name):
-                    listed.add(id(found))
         by_name = {}
         for range_ in ranges:
             by_name.setdefault(range_.name, range_)
-        for gone in previous.lines.get(line, []):
-            if id(gone) in listed or previous.settled(gone):
-                continue
+        for gone in gone_pods(ranges, previous.lines.get(line, []), previous, line):
             pod = carried(gone.pod, UNLISTED_SINCE, today)
             if pod is None:
                 log.info(

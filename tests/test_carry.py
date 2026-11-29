@@ -1,11 +1,19 @@
+import dataclasses
 import json
 import logging
 from datetime import date
 
 import pytest
 
-from capsule_caffeine import cli
-from capsule_caffeine.carry import RETENTION, UNLISTED_SINCE, PreviousBuild, carry_unlisted
+from capsule_caffeine import cli, validate
+from capsule_caffeine.carry import (
+    RETENTION,
+    UNLISTED_SINCE,
+    PreviousBuild,
+    carry_unlisted,
+    large_lost_values,
+    large_unlisted,
+)
 from capsule_caffeine.diff import compare, summary
 from capsule_caffeine.document import entry_pod, market_document, pod_entry
 from capsule_caffeine.merge import merge_markets
@@ -281,3 +289,93 @@ def test_scrape_refuses_a_previous_build_it_cannot_use(original_tw, monkeypatch,
     # Refused before any page is fetched.
     assert original_tw.requests == []
     assert not (tmp_path / "dist").exists()
+
+
+def eight_pods(listed):
+    """Last week's Original line: Ristretto plus seven others, `listed` of them still listed."""
+    names = ["Ristretto", "Bica", "Lungo", "Cortado", "Corto", "Doppio", "Lento", "Forte"]
+    return PreviousBuild(
+        previous_doc({"Original": {"Espresso": {n: entry(f"{i}.80") for i, n in enumerate(names)}}})
+    ), [pod(n, f"{i}.80") for i, n in enumerate(names[:listed])]
+
+
+def test_large_unlisted_trips_above_a_quarter_of_the_listed_pods():
+    previous, scraped = eight_pods(5)  # 3 of 8 gone: 37%
+    found = large_unlisted("tw", {"Original": [Range("espresso", "Espresso", scraped)]}, previous)
+    assert len(found) == 1
+    assert "tw Original: 3 of 8 listed pods are newly unlisted (38%, limit 25%)" in found[0]
+    assert "Doppio, Forte, Lento" in found[0]
+
+
+def test_large_unlisted_allows_exactly_a_quarter():
+    previous, scraped = eight_pods(6)  # 2 of 8 gone: 25%, not more
+    assert (
+        large_unlisted("tw", {"Original": [Range("espresso", "Espresso", scraped)]}, previous) == []
+    )
+
+
+def test_large_unlisted_counts_only_pods_that_were_listed():
+    # Four of the eight were already unlisted, so only one of four listed pods is newly gone,
+    # and the pods that are still unlisted do not count again.
+    doc = previous_doc(
+        {
+            "Original": {
+                "Espresso": {
+                    **{n: entry(f"{n}.80") for n in ("1", "2", "3", "4")},
+                    **{n: entry(f"{n}.80", unlisted_since="2026-11-09") for n in "abcd"},
+                }
+            }
+        }
+    )
+    scraped = [pod(n, f"{n}.80") for n in ("1", "2", "3")]
+    ranges = {"Original": [Range("espresso", "Espresso", scraped)]}
+    assert large_unlisted("tw", ranges, PreviousBuild(doc)) == []
+
+
+def test_large_lost_values_trips_when_a_quarter_of_the_figures_go_null():
+    previous, scraped = eight_pods(8)
+    scraped = [
+        dataclasses.replace(p, caffeine_mg=None) if i < 3 else p for i, p in enumerate(scraped)
+    ]
+    found = large_lost_values("tw", market(Range("espresso", "Espresso", scraped)), previous)
+    assert found == [
+        "tw Original: 3 of 8 caffeine values became null (38%, limit 25%): Bica, Lungo, Ristretto"
+    ]
+
+
+def test_large_lost_values_allows_a_quarter_and_ignores_pods_that_had_no_value():
+    previous, scraped = eight_pods(8)
+    two_lost = [
+        dataclasses.replace(p, caffeine_mg=None) if i < 2 else p for i, p in enumerate(scraped)
+    ]
+    assert large_lost_values("tw", market(Range("e", "Espresso", two_lost)), previous) == []
+
+    # A pod that had no value last week cannot lose one.
+    names = ["Ristretto", "Bica", "Lungo", "Cortado", "Corto", "Doppio", "Lento", "Forte"]
+    last_week = {n: entry(f"{i}.80", None if i < 3 else 70) for i, n in enumerate(names)}
+    previous = PreviousBuild(previous_doc({"Original": {"Espresso": last_week}}))
+    still_null = [pod(n, f"{i}.80", None if i < 3 else 70) for i, n in enumerate(names)]
+    assert large_lost_values("tw", market(Range("e", "Espresso", still_null)), previous) == []
+
+
+def test_scrape_fails_on_a_large_unlisting_unless_accepted(original_tw, monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "make_session", lambda: original_tw)
+    # The fixture is too small for the minimum pod check, which would fail both runs by itself.
+    monkeypatch.setitem(validate.MIN_PODS, "Original", 1)
+    # Four listed pods last week, none of which the fixture lists now.
+    names = ("Bica", "Lungo", "Cortado", "Corto")
+    live = previous_doc({"Original": {"Espresso": {n: entry(f"{n}.80") for n in names}}})
+    write(tmp_path / "live" / "tw" / "capsules.json", live)
+    args = ("--previous", str(tmp_path / "live"), "--report", str(tmp_path / "r.md"))
+
+    assert scrape_tw(tmp_path, *args) == 1
+    report = (tmp_path / "r.md").read_text()
+    assert "4 of 4 listed pods are newly unlisted" in report
+    assert "not published without --accept-large-change" in report
+    # The files are still written, so the run can be inspected.
+    assert (tmp_path / "dist" / "tw" / "capsules.json").exists()
+
+    assert scrape_tw(tmp_path, *args, "--accept-large-change") == 0
+    report = (tmp_path / "r.md").read_text()
+    assert "### Large changes since the previous build (1)" in report
+    assert "not published without" not in report

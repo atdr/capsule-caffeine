@@ -8,7 +8,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from . import shortcut as nespresso_log
-from .carry import PreviousBuild, carry_unlisted
+from .carry import PreviousBuild, carry_unlisted, large_lost_values, large_unlisted
 from .diff import compare, summary
 from .document import market_document
 from .http import PageError, make_session
@@ -81,6 +81,16 @@ def scrape_all(args: argparse.Namespace) -> int:
         except PageError as error:
             log.error("%s", error)
             return 1
+        alarms = [
+            *large_unlisted(locale, scraped, previous[locale]),
+            *large_lost_values(locale, scraped, previous[locale]),
+        ]
+        for alarm in alarms:
+            if args.accept_large_change:
+                log.warning("%s", alarm, extra={"kind": "large-change"})
+            else:
+                log.error("%s: not published without --accept-large-change", alarm)
+                failed = True
         markets[locale] = carry_unlisted(locale, scraped, previous[locale], today)
         doc = market_document(locale, markets[locale], generated_at)
         for problem in problems(doc):
@@ -210,6 +220,13 @@ def main(argv: list[str] | None = None) -> int:
         help="the previous build, laid out like dist/ (<market>/capsules.json), usually the live "
         "site: pods gone from a listing are carried from it, marked unlisted_since, and so are "
         "pods whose page failed twice, marked stale_since",
+    )
+    scrape_cmd.add_argument(
+        "--accept-large-change",
+        action="store_true",
+        help="with --previous, report a large share of newly unlisted pods or of caffeine "
+        "values become null as a warning instead of failing the run, for when Nespresso really "
+        "did change a range",
     )
     scrape_cmd.add_argument(
         "--report",

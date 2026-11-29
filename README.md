@@ -51,6 +51,7 @@ uv run capsule-caffeine -v scrape          # all markets and lines, into dist/
 uv run capsule-caffeine scrape --locale tw --line Vertuo
 uv run capsule-caffeine scrape --report warnings.md  # warnings as Markdown
 uv run capsule-caffeine scrape --previous live/  # carry pods from live/
+uv run capsule-caffeine scrape --previous live/ --accept-large-change
 uv run capsule-caffeine diff old-dist/ dist/   # release notes; exit 1 when changed
 uv run capsule-caffeine site dist/ -o site/    # static site for GitHub Pages
 ```
@@ -106,6 +107,14 @@ date, and loses the mark if it is listed again. In the merged file a pod is
 unlisted only when no market lists it. Without `--previous`, nothing is kept.
 `diff` reports these pods under "No longer listed" and "Listed again", and under
 "Removed" only once they are dropped.
+
+If more than 25% of a market line's listed pods go unlisted in one build (and
+the line had at least 4), that looks like a partial listing page and not a real
+delisting. The run then fails after writing its files, naming the pods in the
+report, so nothing is published. The same holds when more than 25% of a line's
+caffeine values from the previous build come back null, as a changed product
+page would read. `--accept-large-change` turns either into a warning, for when
+Nespresso really did change a range.
 
 A product page that fails is tried once more at the end of the scrape. If it
 fails again while the listing still names the pod, the pod is kept from
