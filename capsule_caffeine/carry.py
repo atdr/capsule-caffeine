@@ -6,8 +6,11 @@ marker saying why. The marker survives later builds, so its date is the first bu
 carried the pod, and once it is older than that marker's retention period the pod is dropped.
 A pod scraped again comes from the scrape, so the marker goes away by itself.
 
-There is one marker so far, `unlisted_since`, for a pod that has left its market's listing
-(#57). People still have it at home, and seasonal pods often come back.
+There are two markers. `unlisted_since` is for a pod that has left its market's listing
+(#57): people still have it at home, and seasonal pods often come back. `stale_since` is for
+a pod the listing still names but whose product page failed twice (#48); `scrape_market`
+carries it in place, and it is dropped sooner, as a page that keeps failing may belong to a
+discontinued capsule.
 """
 
 import dataclasses
@@ -19,9 +22,11 @@ from .document import entry_pod
 from .scrape import Pod, Range
 
 UNLISTED_SINCE = "unlisted_since"
+STALE_SINCE = "stale_since"
 # How long a carried pod is kept after its marker's date. Unlisted pods: 3 months (D6 in #56),
-# long enough for a seasonal capsule to come back.
-RETENTION = {UNLISTED_SINCE: timedelta(days=91)}
+# long enough for a seasonal capsule to come back. Stale pods: 4 weeks, four weekly runs
+# (D2 in #56).
+RETENTION = {UNLISTED_SINCE: timedelta(days=91), STALE_SINCE: timedelta(days=28)}
 
 log = logging.getLogger(__name__)
 

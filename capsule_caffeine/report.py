@@ -13,12 +13,19 @@ KNOWN_EXCEPTION = "known-exception"
 MERGED_PROBLEM = "merged-problem"
 ERROR = "error"
 UNLISTED = "unlisted"
+STALE = "stale"
 OTHER = "other"
 
 # kind: (heading, what to do about it, shown open)
 KINDS = {
     ERROR: ("Errors", "These stop the data from being published.", True),
     UNMAPPED_RANGE: ("Unmapped ranges", "Add each slug to `ranges.json`.", True),
+    STALE: (
+        "Product pages that failed twice",
+        "Each pod is carried from the previous build, marked `stale_since`, and dropped after "
+        "4 weeks. Check the page: it may be gone, or read differently now.",
+        True,
+    ),
     KNOWN_EXCEPTION: (
         "Known exceptions that no longer apply",
         "Remove them from `KNOWN_WITHOUT_FIGURES`.",
@@ -95,7 +102,7 @@ def annotations(warnings: list[Entry]) -> list[str]:
         f"::{'error' if w.kind == ERROR else 'warning'} title={KINDS[w.kind][0]}::"
         f"{_escape(w.message)}"
         for w in warnings
-        if w.kind in (ERROR, UNMAPPED_RANGE, KNOWN_EXCEPTION)
+        if w.kind in (ERROR, UNMAPPED_RANGE, STALE, KNOWN_EXCEPTION)
     ]
 
 

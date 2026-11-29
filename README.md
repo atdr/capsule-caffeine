@@ -50,7 +50,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 uv run capsule-caffeine -v scrape          # all markets and lines, into dist/
 uv run capsule-caffeine scrape --locale tw --line Vertuo
 uv run capsule-caffeine scrape --report warnings.md  # warnings as Markdown
-uv run capsule-caffeine scrape --previous live/  # keep pods gone from a listing
+uv run capsule-caffeine scrape --previous live/  # carry pods from live/
 uv run capsule-caffeine diff old-dist/ dist/   # release notes; exit 1 when changed
 uv run capsule-caffeine site dist/ -o site/    # static site for GitHub Pages
 ```
@@ -107,10 +107,22 @@ unlisted only when no market lists it. Without `--previous`, nothing is kept.
 `diff` reports these pods under "No longer listed" and "Listed again", and under
 "Removed" only once they are dropped.
 
+A product page that fails is tried once more at the end of the scrape. If it
+fails again while the listing still names the pod, the pod is kept from
+`--previous` with its earlier figure, marked `stale_since` with the date of the
+first build that could not read the page. It is dropped 4 weeks after that date,
+and loses the mark once the page reads again. If more than 3 pages of a line (or
+5%, if that is more) fail twice, or there is no `--previous`, the run fails and
+names the pages. A pod the previous build does not have is left out with a
+warning. A listing page that fails still fails the run. In the merged file a pod
+is stale when its figure comes from a stale pod. `diff` reports these pods under
+"Page unreadable, figure carried forward" and "Page read again".
+
 `site` copies each `capsules.json` next to a plain table of names and caffeine
 figures linking to the Nespresso product pages, with no images or product
 descriptions. An unlisted pod is not linked, since its page may be gone, and
-says since when it is no longer listed.
+says since when it is no longer listed. A stale pod is linked and says since
+when its page could not be read.
 
 Scraped data is a build output and is not committed to this repository. Tests
 run offline against hand-made pages: `uv run pytest`.

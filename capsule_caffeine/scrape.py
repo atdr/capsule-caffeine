@@ -1,15 +1,22 @@
 """Scraping capsule ranges and their caffeine content for one nespresso.com market."""
 
+import dataclasses
 import logging
+import math
 import re
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date
 from itertools import pairwise
+from typing import TYPE_CHECKING
 
 import requests
 
-from .http import fetch_embedded_json, naming_url
+from .http import PageError, fetch_embedded_json, naming_url
+
+if TYPE_CHECKING:
+    from .carry import PreviousBuild
 
 DOMAIN = "https://www.nespresso.com"
 LISTING_SELECTOR = "div[id^=respProductListPLPCapsule]+script"
@@ -56,6 +63,11 @@ PARENTHESISED = re.compile(r"\([^)]*\)")
 # Pro pods are sold in boxes of 50 and some markets put that in the name; caffeine_mg is
 # per capsule, so the box size does not belong there.
 BOX_SUFFIX = re.compile(r"\s*\b\d+\s*capsules?\s*box\s*$", re.IGNORECASE)
+# How many product pages of a line may still fail after their retry, to be carried forward
+# from the previous build: 3, or 5% of the line's pages if that is more (#48). Beyond that the
+# site or the parser is at fault rather than a single dead page, and the run fails.
+MAX_FAILED_PAGES = 3
+MAX_FAILED_SHARE = 0.05
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +83,9 @@ class Pod:
     # The date of the first build that no longer found the pod in its market's listing. Only a pod
     # carried forward from the previous build (see carry.py) has one.
     unlisted_since: str | None = None
+    # The date of the first build that could not read the pod's product page, although the
+    # listing still names it: its figure is from an earlier build (see carry.py).
+    stale_since: str | None = None
 
 
 @dataclass
@@ -205,28 +220,59 @@ def scrape_pod(session: requests.Session, item: dict) -> Pod:
     return pod
 
 
+@dataclass
+class _Queued:
+    """A product page that failed, held in its ranges until it is tried again."""
+
+    line: str
+    item: dict
+    error: PageError
+
+    @property
+    def url(self) -> str:
+        return DOMAIN + self.item["url"]
+
+
 def scrape_line(
-    session: requests.Session, locale: str, line: str, delay_s: float = 0.0
+    session: requests.Session,
+    locale: str,
+    line: str,
+    delay_s: float = 0.0,
+    queue: list[_Queued] | None = None,
 ) -> list[Range]:
+    """The line's ranges and pods. With a `queue`, a product page that fails is added to it,
+    and its place in the ranges is held by that entry, instead of failing the line."""
     listing_url = DOMAIN + LINES[line].format(locale=locale)
     page = fetch_embedded_json(session, listing_url, LISTING_SELECTOR)
     with naming_url(listing_url):
-        return _scrape_ranges(session, locale, line, page, delay_s)
+        return _scrape_ranges(session, locale, line, page, delay_s, queue)
 
 
 def _scrape_ranges(
-    session: requests.Session, locale: str, line: str, page: dict, delay_s: float
+    session: requests.Session,
+    locale: str,
+    line: str,
+    page: dict,
+    delay_s: float,
+    queue: list[_Queued] | None,
 ) -> list[Range]:
     data = page["configuration"]["eCommerceData"]
     # A pod listed in several ranges is fetched once.
-    pods_by_url: dict[str, Pod] = {}
+    pods_by_url: dict[str, Pod | _Queued] = {}
     ranges = []
     for category in range_categories(data["categories"]):
         range_ = Range(range_slug(category["id"]), tidy_name(category["name"]))
         log.info("%s %s: %s", locale, line, range_.name)
         for item in pods_in_range(data["products"], category["id"]):
             if item["url"] not in pods_by_url:
-                pods_by_url[item["url"]] = scrape_pod(session, item)
+                try:
+                    pods_by_url[item["url"]] = scrape_pod(session, item)
+                except PageError as error:
+                    if queue is None:
+                        raise
+                    log.info("%s %s: will try again: %s", locale, line, error)
+                    pods_by_url[item["url"]] = _Queued(line, item, error)
+                    queue.append(pods_by_url[item["url"]])
                 time.sleep(delay_s)
             range_.pods.append(pods_by_url[item["url"]])
         if range_.pods:
@@ -235,7 +281,110 @@ def _scrape_ranges(
 
 
 def scrape_market(
-    session: requests.Session, locale: str, lines=tuple(LINES), delay_s: float = 0.0
+    session: requests.Session,
+    locale: str,
+    lines=tuple(LINES),
+    delay_s: float = 0.0,
+    previous: "PreviousBuild | None" = None,
+    today: date | None = None,
 ) -> dict[str, list[Range]]:
-    """Return {line: [Range]} for one market."""
-    return {line: scrape_line(session, locale, line, delay_s) for line in lines}
+    """Return {line: [Range]} for one market.
+
+    A product page that fails is tried once more after every line has been scraped. If it
+    fails again, its pod is carried from `previous` (the previous build), marked
+    `stale_since`, or left out when `previous` does not have it. Without `previous`, or with
+    more failed pages in a line than its budget allows, the run fails with a PageError.
+    A listing page that fails always fails the run, since without it the line is empty.
+    """
+    queue: list[_Queued] = []
+    market = {line: scrape_line(session, locale, line, delay_s, queue) for line in lines}
+    if not queue:
+        return market
+    failed: dict[str, list[_Queued]] = {}
+    found: dict[int, Pod | None] = {}
+    for queued in queue:
+        time.sleep(delay_s)
+        try:
+            found[id(queued)] = scrape_pod(session, queued.item)
+            log.info("%s %s: read %s on the second try", locale, queued.line, queued.url)
+        except PageError as error:
+            queued.error = error
+            failed.setdefault(queued.line, []).append(queued)
+    for line, line_failed in failed.items():
+        if previous is None:
+            # Nothing to carry the pod from, and leaving it out would look like a removal.
+            raise line_failed[0].error
+        pages = {
+            pod.page_url if isinstance(pod, Pod) else pod.url
+            for range_ in market[line]
+            for pod in range_.pods
+        }
+        budget = max(MAX_FAILED_PAGES, math.ceil(MAX_FAILED_SHARE * len(pages)))
+        if len(line_failed) > budget:
+            raise PageError(
+                f"{locale} {line}: {len(line_failed)} of {len(pages)} product pages failed "
+                f"twice, more than the {budget} that can be carried forward: "
+                + "; ".join(str(queued.error) for queued in line_failed)
+            )
+        for queued in line_failed:
+            found[id(queued)] = _stale_pod(locale, queued, previous, today or date.today())
+    for line, ranges in market.items():
+        for range_ in ranges:
+            range_.pods = [
+                found[id(pod)] if isinstance(pod, _Queued) else pod for pod in range_.pods
+            ]
+            range_.pods = [pod for pod in range_.pods if pod is not None]
+        market[line] = [range_ for range_ in ranges if range_.pods]
+    return market
+
+
+def _stale_pod(locale: str, queued: _Queued, previous: "PreviousBuild", today: date) -> Pod | None:
+    """The previous build's entry for a pod whose page failed twice, marked `stale_since`.
+
+    None, so the pod is left out, once it has been stale for its retention period, or when the
+    previous build does not have it: a pod that was never published cannot look removed.
+    """
+    # carry.py builds on this module, so it is imported here rather than at the top.
+    from .carry import STALE_SINCE, carried
+
+    where = f"{locale} {queued.line}"
+    pod_id = queued.item.get("internationalId")
+    match = previous.find(queued.line, pod_id=pod_id, page_url=queued.url)
+    if match is None:
+        log.warning(
+            "%s: left out, its page failed twice and the previous build does not have it: %s",
+            where,
+            queued.error,
+            extra={"kind": "stale"},
+        )
+        return None
+    # Still listed, so not unlisted, whatever the previous build said.
+    listed = dataclasses.replace(match.pod, unlisted_since=None, page_url=queued.url)
+    pod = carried(listed, STALE_SINCE, today)
+    if pod is None:
+        log.warning(
+            "%s: dropped %s, its page unreadable since %s: %s",
+            where,
+            match.pod.name,
+            match.pod.stale_since,
+            queued.error,
+            extra={"kind": "stale"},
+        )
+    elif match.pod.stale_since is None:
+        log.warning(
+            "%s: %s carried from the previous build, its page failed twice: %s",
+            where,
+            pod.name,
+            queued.error,
+            extra={"kind": "stale"},
+        )
+    else:
+        log.warning(
+            "%s: %s still carried, its page unreadable since %s: %s",
+            where,
+            pod.name,
+            pod.stale_since,
+            queued.error,
+            extra={"kind": "stale"},
+        )
+    return pod

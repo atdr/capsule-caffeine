@@ -58,11 +58,16 @@ def caffeine(pod: dict) -> str:
 
 
 def pod_cell(name: str, pod: dict) -> str:
-    """The pod's name, linked to its product page while the market still lists it."""
+    """The pod's name, linked to its product page while the market still lists it, and
+    marked when its figure is carried from an earlier build."""
     if since := pod.get("unlisted_since"):
         # The product page of a pod that has left the listing may be gone.
         return f'{escape(name)} <span class="muted">(no longer listed since {escape(since)})</span>'
-    return f'<a href="{escape(pod["page_url"])}">{escape(name)}</a>'
+    link = f'<a href="{escape(pod["page_url"])}">{escape(name)}</a>'
+    if since := pod.get("stale_since"):
+        # Still listed, but its figure is from a build before this date.
+        return f'{link} <span class="muted">(page unreadable since {escape(since)})</span>'
+    return link
 
 
 def market_page(name: str, document: dict) -> str:

@@ -60,6 +60,11 @@
           "type": "string",
           "format": "date",
           "description": "Date of the first build that no longer found the pod in the listing; it is kept for a while because people still have it"
+        },
+        "stale_since": {
+          "type": "string",
+          "format": "date",
+          "description": "Date of the first build that could not read the pod's product page although the listing names it; the figure is from an earlier build"
         }
       }
     }
