@@ -135,6 +135,42 @@ def large_unlisted(
     return found
 
 
+def large_lost_values(
+    locale: str, market: dict[str, list[Range]], previous: PreviousBuild
+) -> list[str]:
+    """A message for each line where a large share of last week's figures became null.
+
+    Counts the pods this build scraped with no caffeine value whose previous entry had one,
+    against the previous build's listed pods that had a value. A layout change on the product
+    pages reads this way. Call it before `carry_unlisted`.
+    """
+    found = []
+    for line, ranges in market.items():
+        before = [
+            p
+            for p in previous.lines.get(line, [])
+            if p.pod.unlisted_since is None and p.pod.caffeine_mg is not None
+        ]
+        had_value = {id(p) for p in before}
+        lost = sorted(
+            {
+                pod.name
+                for range_ in ranges
+                for pod in range_.pods
+                if pod.caffeine_mg is None
+                and (match := previous.find(line, pod_id=pod.id, name=pod.name))
+                and id(match) in had_value
+            }
+        )
+        if len(before) >= MIN_PODS_FOR_SHARE and len(lost) / len(before) > MAX_UNLISTED_SHARE:
+            found.append(
+                f"{locale} {line}: {len(lost)} of {len(before)} caffeine values became null "
+                f"({len(lost) / len(before):.0%}, limit {MAX_UNLISTED_SHARE:.0%}): "
+                + ", ".join(lost)
+            )
+    return found
+
+
 def carry_unlisted(
     locale: str, market: dict[str, list[Range]], previous: PreviousBuild, today: date
 ) -> dict[str, list[Range]]:

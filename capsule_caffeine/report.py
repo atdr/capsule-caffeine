@@ -13,7 +13,7 @@ KNOWN_EXCEPTION = "known-exception"
 MERGED_PROBLEM = "merged-problem"
 ERROR = "error"
 UNLISTED = "unlisted"
-LARGE_UNLISTED = "large-unlisted"
+LARGE_CHANGE = "large-change"
 STALE = "stale"
 OTHER = "other"
 
@@ -21,9 +21,10 @@ OTHER = "other"
 KINDS = {
     ERROR: ("Errors", "These stop the data from being published.", True),
     UNMAPPED_RANGE: ("Unmapped ranges", "Add each slug to `ranges.json`.", True),
-    LARGE_UNLISTED: (
-        "Large share of pods newly unlisted",
-        "Accepted with `--accept-large-change`. Check that the listing page was complete.",
+    LARGE_CHANGE: (
+        "Large changes since the previous build",
+        "Accepted with `--accept-large-change`. Check that the listing and product pages "
+        "read completely.",
         True,
     ),
     STALE: (
@@ -108,7 +109,7 @@ def annotations(warnings: list[Entry]) -> list[str]:
         f"::{'error' if w.kind == ERROR else 'warning'} title={KINDS[w.kind][0]}::"
         f"{_escape(w.message)}"
         for w in warnings
-        if w.kind in (ERROR, UNMAPPED_RANGE, STALE, KNOWN_EXCEPTION, LARGE_UNLISTED)
+        if w.kind in (ERROR, UNMAPPED_RANGE, STALE, KNOWN_EXCEPTION, LARGE_CHANGE)
     ]
 
 
