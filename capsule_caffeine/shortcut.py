@@ -184,6 +184,9 @@ def actions() -> list[dict]:
         output("gettext", market, WFTextActionText="tw"),
         output("downloadurl", data, WFURL=text(DATA_URL.format(OBJ), market.ref())),
         get("schema", data, schema),
+        # No schema means the download was not the data (usually a mistyped market, as paths
+        # are case sensitive). Only a schema other than 2 means this copy is out of date.
+        if_("loaded", HAS_ANY_VALUE, schema.var()),
         # A newer schema means this copy is out of date: stop rather than log wrong numbers.
         if_("schema", IS_NOT, as_number(schema.var()), WFNumberValue=str(SCHEMA_VERSION)),
         action(
@@ -195,6 +198,19 @@ def actions() -> list[dict]:
         action("openurl", WFInput=text(REPO_URL)),
         action("exit"),
         end_if("schema"),
+        otherwise("loaded"),
+        action(
+            "alert",
+            WFAlertActionTitle="Couldn't load capsule data",
+            WFAlertActionMessage=text(
+                f"No data for market \u201c{OBJ}\u201d. Use tw, sg or merged, in lower case, "
+                "with no spaces. Edit the market in this Shortcut, or check your connection.",
+                market.ref(),
+            ),
+            WFAlertActionCancelButtonShown=False,
+        ),
+        action("exit"),
+        end_if("loaded"),
         get("lines", data, machines),
         *choose(machines, "Machine", machine_names, machine, ranges),
         *choose(ranges, "Range", range_names, range_, pods),
@@ -269,7 +285,10 @@ def build() -> dict:
                 "Category": "Parameter",
                 "DefaultValue": "tw",
                 "ParameterKey": "WFTextActionText",
-                "Text": "Which market? tw (Taiwan), sg (Singapore) or merged (both, experimental)",
+                "Text": (
+                    "Which market? In lower case: tw (Taiwan), sg (Singapore) "
+                    "or merged (both, experimental)"
+                ),
             }
         ],
         "WFWorkflowInputContentItemClasses": ["WFDateContentItem"],
