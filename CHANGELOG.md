@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.2.0](https://github.com/atdr/capsule-caffeine/compare/v2.1.4...v2.2.0) (2026-11-29)
+
+
+### Features
+
+* **cli:** fail a scrape when many pods go unlisted at once ([#78](https://github.com/atdr/capsule-caffeine/issues/78)) ([7528fa0](https://github.com/atdr/capsule-caffeine/commit/7528fa0ff2ae1b34116d427f9126bf0e38365832))
+* **cli:** report scrape warnings as Markdown and annotations ([#74](https://github.com/atdr/capsule-caffeine/issues/74)) ([39541ab](https://github.com/atdr/capsule-caffeine/commit/39541ab30d97715340a2f80027111d0fd6ca3326))
+* **data:** keep pods gone from the listing for 3 months ([#76](https://github.com/atdr/capsule-caffeine/issues/76)) ([56130f4](https://github.com/atdr/capsule-caffeine/commit/56130f418e36ff264025dd234f317a48d4c98739))
+* **scraper:** retry a failed product page, then carry it as stale ([#77](https://github.com/atdr/capsule-caffeine/issues/77)) ([a422e0e](https://github.com/atdr/capsule-caffeine/commit/a422e0ed50d2dfa46165701e73425918e312aaef))
+
+
+### Bug Fixes
+
+* **scraper:** name the page in every scrape error ([#73](https://github.com/atdr/capsule-caffeine/issues/73)) ([8c938a5](https://github.com/atdr/capsule-caffeine/commit/8c938a59031a3492d8f02f672758612cfd00517f)), closes [#48](https://github.com/atdr/capsule-caffeine/issues/48)
+
 ## [2.1.4](https://github.com/atdr/capsule-caffeine/compare/v2.1.3...v2.1.4) (2026-11-28)
 
 
