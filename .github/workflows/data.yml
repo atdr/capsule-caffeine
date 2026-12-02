@@ -11,6 +11,12 @@ on:
         description: Publish even if the data is unchanged
         type: boolean
         default: false
+      # Deliberately not implied by force: release-please dispatches with force after every
+      # code release, and that must not switch off the check for a large share of unlisted pods.
+      accept_large_change:
+        description: Publish even if many pods went unlisted at once (scrape --accept-large-change)
+        type: boolean
+        default: false
 
 # Scoped per job: building reads, deploying needs Pages and OIDC, and only the
 # snapshot writes releases.
@@ -53,15 +59,13 @@ jobs:
           echo "Building with $ref"
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
-      - name: Scrape
-        run: uv run capsule-caffeine -v scrape -o dist
-      - name: Compare with the live site
-        id: diff
-        env:
-          FORCE: ${{ inputs.force }}
+      - name: Download the live files
         run: |
-          for file in dist/*/capsules.json; do
-            market=$(basename "$(dirname "$file")")
+          # The scrape carries pods over from these (--previous), so they come first. The markets
+          # are named, since there is no dist/ yet to list them from. The directory must exist
+          # even when every download is a 404, as on a first run.
+          mkdir -p live
+          for market in tw sg merged; do
             mkdir -p "live/$market"
             # Transport errors fail the step (bash -e). Only a 404, from a first run or a new
             # market, counts as missing; anything else must not pass for a changed market.
@@ -73,6 +77,30 @@ jobs:
               *) echo "::error::$PAGES_URL/$market/capsules.json returned HTTP $code"; exit 1 ;;
             esac
           done
+      - name: Scrape
+        env:
+          ACCEPT_LARGE_CHANGE: ${{ inputs.accept_large_change }}
+        run: |
+          # force is not passed on: only accept_large_change lets a large unlisting through.
+          args=()
+          if [ "$ACCEPT_LARGE_CHANGE" = true ]; then
+            args+=(--accept-large-change)
+          fi
+          uv run capsule-caffeine -v scrape -o dist --previous live \
+            --report warnings.md --github-annotations "${args[@]}"
+      # Separate and always run, so a failed scrape still shows why. The report is written
+      # even then, and this step does not change the scrape's result.
+      - name: Show the scrape warnings
+        if: always()
+        run: |
+          if [ -f warnings.md ]; then
+            cat warnings.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Compare with the live site
+        id: diff
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
           status=0
           uv run capsule-caffeine diff live dist > notes.md || status=$?
           [ "$status" -le 1 ] || exit "$status"
