@@ -62,11 +62,13 @@ publish caffeine content. `au`, `hk`, `my` and `nz` run the same site but give
 no caffeine values; `uk`, `us`, `ca` and `ie` run a different site. With several
 markets it also writes `dist/merged/capsules.json`. That file is experimental:
 pods are matched by name across markets, and ranges are renamed through
-[`ranges.json`](capsule_caffeine/ranges.json). New range slugs show up as
-warnings and need adding there. `--report warnings.md` also writes every warning
-and error of the run to a Markdown file, with errors and what needs action
-listed first and the steady state collapsed, and `--github-annotations` prints a
-`::error::` or `::warning::` line for each of those.
+[`ranges.json`](capsule_caffeine/ranges.json), which also marks the promotions
+to hide. It is not a whitelist: a new range slug is still published under the
+site's name, and shows up as a warning until it is classified there.
+`--report warnings.md` also writes every warning and error of the run to a
+Markdown file, with errors and what needs action listed first and the steady
+state collapsed, and `--github-annotations` prints a `::error::` or
+`::warning::` line for each of those.
 
 Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 
