@@ -32,12 +32,21 @@ def attachment(value: dict) -> dict:
     return {"Value": value, "WFSerializationType": "WFTextTokenAttachment"}
 
 
-def as_number(token: dict) -> dict:
-    """Type a variable as a number, so number conditions like "is not 2" apply."""
+def coerce(token: dict, item_class: str) -> dict:
     token["Value"]["Aggrandizements"] = [
-        {"Type": "WFCoercionVariableAggrandizement", "CoercionItemClass": "WFNumberContentItem"}
+        {"Type": "WFCoercionVariableAggrandizement", "CoercionItemClass": item_class}
     ]
     return token
+
+
+def as_number(token: dict) -> dict:
+    """Type a variable as a number, so number conditions like "is not 2" apply."""
+    return coerce(token, "WFNumberContentItem")
+
+
+def as_text(token: dict) -> dict:
+    """Type a variable as text, so text conditions like "contains" apply."""
+    return coerce(token, "WFStringContentItem")
 
 
 def named(name: str) -> dict:
@@ -126,7 +135,7 @@ def choose(source: Out, prompt: str, names: Out, chosen: Out, value: Out) -> lis
     ]
 
 
-HAS_ANY_VALUE, IS_NOT = 100, 5
+CONTAINS, HAS_ANY_VALUE, IS_NOT = 99, 100, 5
 
 
 def actions() -> list[dict]:
@@ -183,6 +192,11 @@ def actions() -> list[dict]:
         ),
         output("gettext", market, WFTextActionText="tw"),
         output("downloadurl", data, WFURL=text(DATA_URL.format(OBJ), market.ref())),
+        # No schema means the download was not the data (usually a mistyped market, as paths
+        # are case sensitive, so it is a 404 page). Test the text before reading a key: Get
+        # Dictionary Value errors on a page it cannot read as a dictionary. Only a schema other
+        # than 2 means this copy is out of date.
+        if_("loaded", CONTAINS, as_text(data.var()), WFConditionalActionString="schema"),
         get("schema", data, schema),
         # A newer schema means this copy is out of date: stop rather than log wrong numbers.
         if_("schema", IS_NOT, as_number(schema.var()), WFNumberValue=str(SCHEMA_VERSION)),
@@ -195,6 +209,19 @@ def actions() -> list[dict]:
         action("openurl", WFInput=text(REPO_URL)),
         action("exit"),
         end_if("schema"),
+        otherwise("loaded"),
+        action(
+            "alert",
+            WFAlertActionTitle="Couldn't load capsule data",
+            WFAlertActionMessage=text(
+                f"No data for market \u201c{OBJ}\u201d. Use tw, sg or merged, in lower case, "
+                "with no spaces. Edit the market in this Shortcut, or check your connection.",
+                market.ref(),
+            ),
+            WFAlertActionCancelButtonShown=False,
+        ),
+        action("exit"),
+        end_if("loaded"),
         get("lines", data, machines),
         *choose(machines, "Machine", machine_names, machine, ranges),
         *choose(ranges, "Range", range_names, range_, pods),
@@ -269,7 +296,10 @@ def build() -> dict:
                 "Category": "Parameter",
                 "DefaultValue": "tw",
                 "ParameterKey": "WFTextActionText",
-                "Text": "Which market? tw (Taiwan), sg (Singapore) or merged (both, experimental)",
+                "Text": (
+                    "Which market? In lower case: tw (Taiwan), sg (Singapore) "
+                    "or merged (both, experimental)"
+                ),
             }
         ],
         "WFWorkflowInputContentItemClasses": ["WFDateContentItem"],
