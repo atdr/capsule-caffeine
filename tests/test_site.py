@@ -55,3 +55,34 @@ def test_site_rebuild_drops_markets_no_longer_built(original_tw, tmp_path):
     # Building into the input directory leaves its files in place.
     assert main(["site", str(build), "-o", str(build)]) == 0
     assert json.loads((build / "tw" / "capsules.json").read_text()) == doc
+
+
+def test_home_page_shows_the_status_and_the_change_history(original_tw, tmp_path):
+    build, site = tmp_path / "dist", tmp_path / "site"
+    doc = market_document("tw", scrape_market(original_tw, "tw", ["Original"]), NOW)
+    merged = {**doc, "source": {**doc["source"], "merged": True}}
+    for market, document in (("tw", doc), ("merged", merged)):
+        (build / market).mkdir(parents=True)
+        (build / market / "capsules.json").write_text(json.dumps(document), encoding="utf-8")
+    status = {"checked_at": "2026-12-21T05:30:00Z", "changed_at": NOW, "scraper": "2.3.0"}
+    (build / "status.json").write_text(json.dumps(status), encoding="utf-8")
+
+    assert main(["site", str(build), "-o", str(site)]) == 0
+
+    assert json.loads((site / "status.json").read_text()) == status
+    html = (site / "index.html").read_text()
+    assert "Last checked 2026-12-21T05:30:00Z. Last changed 2026-10-24T12:00:00Z." in html
+    assert 'href="https://github.com/atdr/capsule-caffeine/releases?q=data-"' in html
+    assert 'href="merged/">merged</a> (experimental),' in html
+    assert 'href="tw/">tw</a>, ' in html
+
+    # A build without a status drops the old one rather than serving it.
+    (build / "status.json").unlink()
+    assert main(["site", str(build), "-o", str(site)]) == 0
+    assert not (site / "status.json").exists()
+    assert "Last checked" not in (site / "index.html").read_text()
+
+    # Building into the input directory keeps its status.
+    (build / "status.json").write_text(json.dumps(status), encoding="utf-8")
+    assert main(["site", str(build), "-o", str(build)]) == 0
+    assert json.loads((build / "status.json").read_text()) == status
