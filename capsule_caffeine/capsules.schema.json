@@ -53,6 +53,16 @@
           "maxItems": 2,
           "description": "[low, high] when the page gives a range"
         },
+        "serving_ml": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The volume in ml the caffeine figure is stated for, when the page gives one"
+        },
+        "intensity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Nespresso's intensity rating; absent for pods the site does not rate, such as flavoured ones"
+        },
         "image_url": { "type": "string", "format": "uri" },
         "page_url": { "type": "string", "format": "uri" },
         "available_in": { "type": "array", "items": { "type": "string" } },

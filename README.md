@@ -83,7 +83,9 @@ Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
       "Espresso": {
         "Double Espresso Dolce": {
           "id": "7034.80",
-          "caffeine_mg": 133,
+          "caffeine_mg": 115,
+          "serving_ml": 80,
+          "intensity": 5,
           "image_url": "https://www.nespresso.com/ecom/medias/…/320.png",
           "page_url": "https://www.nespresso.com/tw/en/order/capsules/vertuo/…"
         }
@@ -95,10 +97,14 @@ Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 
 `caffeine_mg` is `null` when the product page gives no value. Where a page gives
 a range (sg does, for example "120 – 300mg per cup"), `caffeine_range_mg` holds
-`[low, high]` and `caffeine_mg` is its midpoint. In the merged file, any
-market's specific figure is preferred over a band's midpoint. A file that fails
-the checks (schema, a minimum number of listed pods per line, at most half
-missing caffeine) makes the run exit with an error.
+`[low, high]` and `caffeine_mg` is its midpoint. `serving_ml` is the volume the
+figure is stated for, when the page gives one next to it (tw does, for example
+"115mg/80ml"; sg gives none). `intensity` is Nespresso's rating, left out for
+pods the site does not rate, such as flavoured and milk recipe ones. In the
+merged file, any market's specific figure is preferred over a band's midpoint,
+and `serving_ml` comes with the figure it belongs to. A file that fails the
+checks (schema, a minimum number of listed pods per line, at most half missing
+caffeine) makes the run exit with an error.
 
 A pod that leaves a market's listing is not dropped at once, since people still
 have it at home and seasonal pods often come back. With `--previous live/`, a
@@ -129,11 +135,11 @@ warning. A listing page that fails still fails the run. In the merged file a pod
 is stale when its figure comes from a stale pod. `diff` reports these pods under
 "Page unreadable, figure carried forward" and "Page read again".
 
-`site` copies each `capsules.json` next to a plain table of names and caffeine
-figures linking to the Nespresso product pages, with no images or product
-descriptions. An unlisted pod is not linked, since its page may be gone, and
-says since when it is no longer listed. A stale pod is linked and says since
-when its page could not be read.
+`site` copies each `capsules.json` next to a plain table of names, caffeine
+figures, serving sizes and intensities, linking to the Nespresso product pages,
+with no images or product descriptions. An unlisted pod is not linked, since its
+page may be gone, and says since when it is no longer listed. A stale pod is
+linked and says since when its page could not be read.
 
 A `status.json` in the build directory is published at the site root and shown
 on the home page as "Last checked" and "Last changed". The home page also links

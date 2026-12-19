@@ -20,12 +20,16 @@ def listing_page(categories: list[dict], products: list[dict]) -> str:
     return component_page("respProductListPLPCapsule", {"configuration": {"eCommerceData": data}})
 
 
-def product_page(name: str, ingredients: list[str], image: str = "/img/large.png") -> str:
+def product_page(
+    name: str, ingredients: list[str], image: str = "/img/large.png", intensity: int | None = None
+) -> str:
     product = {
         "name": name,
         "ingredients": [{"text": t} for t in ingredients],
         "image": {"url": image},
     }
+    if intensity is not None:
+        product["intensity"] = intensity
     return component_page(
         "respProductDetailPDPCapsule", {"configuration": {"eCommerceData": {"product": product}}}
     )
@@ -86,8 +90,10 @@ def original_tw() -> FakeSession:
         {
             f"{DOMAIN}/tw/en/order/capsules/original": listing_page(categories, products),
             f"{DOMAIN}/p/ristretto": product_page(
-                "Ristretto", ["Net weight", "Per serving of caffeine is 120mg/25ml"]
+                "Ristretto", ["Net weight", "Per serving of caffeine is 120mg/25ml"], intensity=10
             ),
-            f"{DOMAIN}/p/arpeggio": product_page("ARPEGGIO", ["Caffeine about 60 mg per cup"]),
+            f"{DOMAIN}/p/arpeggio": product_page(
+                "ARPEGGIO", ["Caffeine about 60 mg per cup"], intensity=0
+            ),
         }
     )

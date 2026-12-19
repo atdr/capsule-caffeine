@@ -1,7 +1,7 @@
 """A static site from a build: each market's capsules.json plus a plain HTML table.
 
-The pages show facts only (names, caffeine, a link to the product page), so no
-images, descriptions or Nespresso branding are copied onto them.
+The pages show facts only (names, caffeine, serving size, intensity, a link to the
+product page), so no images, descriptions or Nespresso branding are copied onto them.
 """
 
 import json
@@ -61,6 +61,16 @@ def caffeine(pod: dict) -> str:
     return f"{pod['caffeine_mg']} mg"
 
 
+def serving(pod: dict) -> str:
+    """`80 ml`, or nothing when the page gives no volume for the figure."""
+    return f"{pod['serving_ml']} ml" if pod.get("serving_ml") else ""
+
+
+def intensity(pod: dict) -> str:
+    """The intensity rating, or nothing for a pod the site does not rate."""
+    return str(pod["intensity"]) if pod.get("intensity") else ""
+
+
 def pod_cell(name: str, pod: dict) -> str:
     """The pod's name, linked to its product page while the market still lists it, and
     marked when its figure is carried from an earlier build."""
@@ -79,13 +89,16 @@ def market_page(name: str, document: dict) -> str:
     for line, ranges in sorted(document["lines"].items()):
         rows = "".join(
             f"<tr><td>{escape(range_name)}</td><td>{pod_cell(pod_name, pod)}</td>"
-            f'<td class="mg">{escape(caffeine(pod))}</td></tr>\n'
+            f'<td class="mg">{escape(caffeine(pod))}</td>'
+            f'<td class="mg">{escape(serving(pod))}</td>'
+            f'<td class="mg">{escape(intensity(pod))}</td></tr>\n'
             for range_name, pods in sorted(ranges.items())
             for pod_name, pod in sorted(pods.items())
         )
         sections.append(
             f"<table>\n<caption>{escape(line)}</caption>\n"
-            '<tr><th>Range</th><th>Pod</th><th class="mg">Caffeine per pod</th></tr>\n'
+            '<tr><th>Range</th><th>Pod</th><th class="mg">Caffeine per pod</th>'
+            '<th class="mg">Serving</th><th class="mg">Intensity</th></tr>\n'
             f"{rows}</table>\n"
         )
     locales = ", ".join(document["source"]["locales"])

@@ -41,6 +41,11 @@ def test_market_document_keeps_market_ranges(original_tw):
     # Special Offer is a promotion, and Ristretto is listed under Espresso too.
     assert set(doc["lines"]["Original"]) == {"Espresso"}
     assert doc["lines"]["Original"]["Espresso"]["Ristretto"]["caffeine_mg"] == 120
+    assert doc["lines"]["Original"]["Espresso"]["Ristretto"]["serving_ml"] == 25
+    assert doc["lines"]["Original"]["Espresso"]["Ristretto"]["intensity"] == 10
+    # Arpeggio's page gives no volume, and its intensity of 0 means it is not rated.
+    assert "serving_ml" not in doc["lines"]["Original"]["Espresso"]["Arpeggio"]
+    assert "intensity" not in doc["lines"]["Original"]["Espresso"]["Arpeggio"]
 
 
 def test_market_document_drops_only_promotions_that_repeat_other_ranges():
@@ -403,6 +408,42 @@ def test_merge_keeps_a_band_when_no_market_is_specific():
     assert pods["Shanghai Lungo"]["caffeine_mg"] == 106
     assert pods["Shanghai Lungo"]["caffeine_range_mg"] == [81, 130]
     assert pods["Shanghai Lungo"]["available_in"] == ["tw", "sg", "hk"]
+
+
+def test_merge_takes_the_serving_from_the_pod_whose_figure_wins():
+    sg = Pod("Stormio", "7088.60", 160, "https://x/s.png", "https://x/s", (120, 200), intensity=8)
+    tw = Pod("Stormio", "7088.80", 120, "https://x/t.png", "https://x/t", serving_ml=230)
+    hk = Pod("Stormio", "7088.30", 130, "https://x/h.png", "https://x/h", serving_ml=150)
+    markets = {
+        "sg": {"Vertuo": [Range("r", "R", [sg])]},
+        "tw": {"Vertuo": [Range("r", "R", [tw])]},
+        "hk": {"Vertuo": [Range("r", "R", [hk])]},
+    }
+
+    doc = merge_markets(markets, NOW, {"Vertuo": {"r": "R"}})
+    stormio = merged_pods(doc, "Vertuo")["Stormio"]
+
+    assert schema_problems(doc) == []
+    # tw's specific figure replaces sg's band, and brings its volume; hk's does not replace it.
+    assert (stormio["caffeine_mg"], stormio["serving_ml"]) == (120, 230)
+    # sg rated it first, and tw does not rate it at all.
+    assert stormio["intensity"] == 8
+
+
+def test_merge_leaves_out_a_serving_no_market_gives():
+    markets = {"tw": {"Original": [Range("r", "R", [pod("Roma", 70)])]}}
+    roma = merged_pods(merge_markets(markets, NOW, {"Original": {"r": "R"}}), "Original")["Roma"]
+    assert "serving_ml" not in roma
+    assert "intensity" not in roma
+
+
+def test_schema_rejects_a_zero_serving_or_intensity():
+    for key in ("serving_ml", "intensity"):
+        doc = format_document()
+        doc["lines"]["Original"]["R"]["P"][key] = 0
+        assert any(
+            p.endswith(f"P/{key}: 0 is less than the minimum of 1") for p in schema_problems(doc)
+        )
 
 
 def test_problems_flags_thin_or_caffeine_free_data():
