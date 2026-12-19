@@ -123,8 +123,16 @@ def test_missing_data_is_not_reported_as_an_outdated_shortcut():
         for a in conditionals(steps)
         if a["WFWorkflowActionParameters"]["GroupingIdentifier"] == shortcut.uid("if loaded")
     )
-    assert loaded["WFCondition"] == shortcut.HAS_ANY_VALUE
-    assert loaded["WFInput"]["Variable"]["Value"]["OutputName"] == "schema"
+    # The download is tested as text before any key is read from it: reading a key from a
+    # 404 page errors rather than coming back empty.
+    assert loaded["WFCondition"] == shortcut.CONTAINS
+    assert loaded["WFConditionalActionString"] == "schema"
+    downloaded = loaded["WFInput"]["Variable"]["Value"]
+    assert downloaded["OutputName"] == "capsule data"
+    assert downloaded["Aggrandizements"][0]["CoercionItemClass"] == "WFStringContentItem"
+    loaded_at = next(i for i, a in enumerate(steps) if a["WFWorkflowActionParameters"] is loaded)
+    first_read = next(i for i, name in enumerate(ids) if name == "getvalueforkey")
+    assert loaded_at < first_read
 
     update, missing = alerts(steps)
     assert update["WFAlertActionTitle"] == "Please update this Shortcut"
