@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.0](https://github.com/atdr/capsule-caffeine/compare/v2.2.1...v2.3.0) (2026-12-19)
+
+
+### Features
+
+* **data:** publish serving size and intensity for each pod ([#86](https://github.com/atdr/capsule-caffeine/issues/86)) ([ce4b129](https://github.com/atdr/capsule-caffeine/commit/ce4b129f8853b89f2253c7807f6a9d71ca5c8962))
+* **site:** show when the data was last checked ([#85](https://github.com/atdr/capsule-caffeine/issues/85)) ([16d75f3](https://github.com/atdr/capsule-caffeine/commit/16d75f30ec49db6a4dabe9394521112baa9e6cd5))
+
 ## [2.2.1](https://github.com/atdr/capsule-caffeine/compare/v2.2.0...v2.2.1) (2026-12-19)
 
 
