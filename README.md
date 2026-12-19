@@ -65,10 +65,10 @@ pods are matched by name across markets, and ranges are renamed through
 [`ranges.json`](capsule_caffeine/ranges.json), which also marks the promotions
 to hide. It is not a whitelist: a new range slug is still published under the
 site's name, and shows up as a warning until it is classified there.
-`--report warnings.md` also writes every warning
-and error of the run to a Markdown file, with errors and what needs action
-listed first and the steady state collapsed, and `--github-annotations` prints a
-`::error::` or `::warning::` line for each of those.
+`--report warnings.md` also writes every warning and error of the run to a
+Markdown file, with errors and what needs action listed first and the steady
+state collapsed, and `--github-annotations` prints a `::error::` or
+`::warning::` line for each of those.
 
 Every file follows [schema 2](capsule_caffeine/capsules.schema.json):
 
