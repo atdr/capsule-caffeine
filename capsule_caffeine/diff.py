@@ -17,6 +17,7 @@ class Changes:
     refreshed: list[str] = field(default_factory=list)
     caffeine: list[str] = field(default_factory=list)
     moved: list[str] = field(default_factory=list)
+    # Anything else, such as an image, a link, a serving size or an intensity.
     other: bool = False
 
     def __bool__(self) -> bool:
@@ -143,6 +144,6 @@ def summary(changes_by_name: dict[str, Changes]) -> str:
             if items:
                 parts.append(f"**{title}**\n" + "\n".join(f"- {item}" for item in items))
         if changes.other:
-            parts.append("Images or links changed.")
+            parts.append("Other details changed, such as images, links, serving size or intensity.")
         sections.append("\n\n".join(parts))
     return "\n\n".join(sections) if sections else "No changes."

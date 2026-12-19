@@ -44,7 +44,18 @@ def test_image_only_change_still_counts():
     newer["lines"]["Original"]["Espresso"]["Roma"]["image_url"] = "https://x/b.png"
     changes = compare(OLD, newer)
     assert changes and changes.other
-    assert summary({"tw": changes}) == "### tw\n\nImages or links changed."
+    assert summary({"tw": changes}) == (
+        "### tw\n\nOther details changed, such as images, links, serving size or intensity."
+    )
+
+
+def test_serving_or_intensity_change_is_another_change_not_a_caffeine_one():
+    for key, value in (("serving_ml", 40), ("intensity", 9)):
+        newer = json.loads(json.dumps(OLD))
+        newer["lines"]["Original"]["Espresso"]["Roma"][key] = value
+        changes = compare(OLD, newer)
+        assert changes.other
+        assert not changes.listed()
 
 
 def test_diff_command_over_build_directories(tmp_path, capsys):
