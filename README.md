@@ -135,6 +135,10 @@ descriptions. An unlisted pod is not linked, since its page may be gone, and
 says since when it is no longer listed. A stale pod is linked and says since
 when its page could not be read.
 
+A `status.json` in the build directory is published at the site root and shown
+on the home page as "Last checked" and "Last changed". The home page also links
+the dated data releases as the change history.
+
 Scraped data is a build output and is not committed to this repository. Tests
 run offline against hand-made pages: `uv run pytest`.
 
@@ -150,9 +154,24 @@ release and, when the data has changed, publishes it to GitHub Pages:
 - `https://atdr.github.io/capsule-caffeine/<market>/capsules.json` (`tw`, `sg`,
   `merged`) always holds the latest data, with a readable table at
   `https://atdr.github.io/capsule-caffeine/<market>/`.
-- Each change is also kept as a `data-YYYY-MM-DD` release with the files
-  attached as `<market>-capsules.json`, for anyone who wants to pin a version.
-  These are never marked as the latest release.
+- Each change is also kept as a
+  [`data-YYYY-MM-DD` release](https://github.com/atdr/capsule-caffeine/releases?q=data-)
+  with the files attached as `<market>-capsules.json` and notes on what changed,
+  for anyone who wants to pin a version. These are never marked as the latest
+  release. The home page links them as the change history.
+
+Every successful run also refreshes `status.json` at the site root, changed data
+or not, and the home page shows it:
+
+```json
+{"checked_at": "2026-12-21T05:20:00Z", "changed_at": "2026-12-14T05:21:07Z", "scraper": "2.2.1"}
+```
+
+`checked_at` is when the scrape ran, `changed_at` when the data last changed,
+and `scraper` the code release that checked it. A `checked_at` more than a week
+old means the weekly run is failing. The `capsules.json` files are not rewritten
+when nothing changed, so their `generated_at` is the date of the last change (or
+of the last code release, which republishes them).
 
 A new code release rebuilds the site. Pages has to be set to deploy from GitHub
 Actions once:

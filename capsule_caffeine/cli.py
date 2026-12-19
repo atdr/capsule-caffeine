@@ -175,7 +175,7 @@ def site(args: argparse.Namespace) -> int:
     if not found:
         log.error("no %s found in %s", FILENAME, args.build)
         return 1
-    build_site(found, args.out)
+    build_site(found, args.out, args.build if args.build.is_dir() else None)
     return 0
 
 

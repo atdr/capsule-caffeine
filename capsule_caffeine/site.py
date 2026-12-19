@@ -12,7 +12,11 @@ from pathlib import Path
 
 INDEX = "index.html"
 SCHEMA = "capsules.schema.json"
+# Written by the data workflow on every successful run, changed data or not.
+STATUS = "status.json"
 REPO = "https://github.com/atdr/capsule-caffeine"
+# The dated data releases, each with the notes of what changed.
+HISTORY = f"{REPO}/releases?q=data-"
 
 STYLE = """
 :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fff; --muted: #6e6e73; --rule: #d2d2d7; }
@@ -95,17 +99,34 @@ def market_page(name: str, document: dict) -> str:
     return page(f"Capsule caffeine: {name}", body)
 
 
-def home_page(markets: dict[str, dict]) -> str:
+def status_line(status: dict | None) -> str:
+    """When the data was last checked and last changed, from the build's status.json."""
+    if not status:
+        return ""
+    parts = [
+        f"{label} {escape(str(status[key]))}."
+        for label, key in (("Last checked", "checked_at"), ("Last changed", "changed_at"))
+        if status.get(key)
+    ]
+    return f'<p class="muted">{" ".join(parts)}</p>\n' if parts else ""
+
+
+def home_page(markets: dict[str, dict], status: dict | None = None) -> str:
     items = "".join(
-        f'<li><a href="{escape(name)}/">{escape(name)}</a>, {escape(doc["generated_at"])}'
+        f'<li><a href="{escape(name)}/">{escape(name)}</a>'
+        f"{' (experimental)' if doc['source'].get('merged') else ''}, "
+        f"{escape(doc['generated_at'])}"
         f' (<a href="{escape(name)}/capsules.json">json</a>)</li>\n'
         for name, doc in sorted(markets.items())
     )
     body = (
         "<h1>Capsule caffeine</h1>\n"
         "<p>Caffeine per Nespresso pod, by market, refreshed from nespresso.com.</p>\n"
+        f"{status_line(status)}"
         f"<ul>\n{items}</ul>\n"
-        f'<p class="muted">Files follow <a href="{SCHEMA}">schema 2</a>.</p>\n'
+        f'<p class="muted">Files follow <a href="{SCHEMA}">schema 2</a>. '
+        f'<a href="{escape(HISTORY)}">Change history</a>: a dated release for each change, '
+        "with its notes and files.</p>\n"
     )
     return page("Capsule caffeine", body)
 
@@ -126,8 +147,24 @@ def remove_stale_markets(out: Path, current) -> None:
             market.rmdir()
 
 
-def build_site(builds: dict[str, Path], out: Path) -> None:
-    """Write <out>/<name>/{capsules.json,index.html} per build, plus a home page and the schema."""
+def copy_status(build_dir: Path | None, out: Path) -> dict | None:
+    """Publish the build's status.json at the site root and return it, or drop an old one."""
+    source = build_dir / STATUS if build_dir else None
+    target = out / STATUS
+    if source is None or not source.is_file():
+        target.unlink(missing_ok=True)
+        return None
+    status = json.loads(source.read_text(encoding="utf-8"))
+    if not target.exists() or not source.samefile(target):
+        shutil.copyfile(source, target)
+    return status if isinstance(status, dict) else None
+
+
+def build_site(builds: dict[str, Path], out: Path, build_dir: Path | None = None) -> None:
+    """Write <out>/<name>/{capsules.json,index.html} per build, plus a home page and the schema.
+
+    A status.json in `build_dir` is published at the root and shown on the home page.
+    """
     markets = {}
     for name, path in builds.items():
         markets[name] = json.loads(path.read_text(encoding="utf-8"))
@@ -139,4 +176,5 @@ def build_site(builds: dict[str, Path], out: Path) -> None:
     (out / SCHEMA).write_text(
         files("capsule_caffeine").joinpath(SCHEMA).read_text(encoding="utf-8"), encoding="utf-8"
     )
-    (out / INDEX).write_text(home_page(markets), encoding="utf-8")
+    status = copy_status(build_dir, out)
+    (out / INDEX).write_text(home_page(markets, status), encoding="utf-8")

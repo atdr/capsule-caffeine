@@ -47,8 +47,12 @@ CI runs the lint and test commands through atdr/github-boilerplate's
 **Workflows:**
 
 - `data.yml` runs every Monday. It checks out the **latest code release**, not
-  `main`, scrapes, compares with the live site, and deploys and snapshots only
-  when the data changed (or when forced).
+  `main`, scrapes, and compares with the live site. It publishes `dist/` and
+  snapshots only when the data changed (or when forced). Every successful run
+  deploys, though: an unchanged one rebuilds the site from the live files, so
+  their `capsules.json` stay byte identical, and only refreshes `status.json`.
+  The workflow on `main` runs that older release's CLI, so a workflow step must
+  not need a CLI change that is not released yet.
 - `release-please.yml` maintains the release PR. When a release is cut it
   dispatches `data.yml` with `force` (a release made with `GITHUB_TOKEN` starts
   no `release` workflow) and attaches the unsigned Shortcut to the release.

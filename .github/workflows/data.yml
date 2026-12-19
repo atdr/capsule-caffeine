@@ -77,6 +77,15 @@ jobs:
               *) echo "::error::$PAGES_URL/$market/capsules.json returned HTTP $code"; exit 1 ;;
             esac
           done
+          # Outside live/, which the site is rebuilt from below. It carries changed_at forward,
+          # and is missing (404) until the first run that writes it.
+          code=$(curl --silent --show-error --location --retry 3 -w '%{http_code}' \
+            -o live-status.json "$PAGES_URL/status.json")
+          case "$code" in
+            200) ;;
+            404) rm -f live-status.json ;;
+            *) echo "::error::$PAGES_URL/status.json returned HTTP $code"; exit 1 ;;
+          esac
       - name: Scrape
         env:
           ACCEPT_LARGE_CHANGE: ${{ inputs.accept_large_change }}
@@ -138,11 +147,45 @@ jobs:
             echo "The live site is current but ${tag:-no data release} is not: releasing the catch up." \
               >> "$GITHUB_STEP_SUMMARY"
           fi
+      # The site is deployed on every successful run, so its status.json says when the data
+      # was last checked. Only a published run builds it from dist: otherwise it is rebuilt
+      # from the live files, whose capsules.json then stay byte identical (dist's differ in
+      # generated_at, and in scraper after a release). The JSON files are never rewritten here.
+      - name: Write the status
+        id: status
+        env:
+          CHANGED: ${{ steps.diff.outputs.changed }}
+          PUBLISH: ${{ steps.diff.outputs.publish }}
+        run: |
+          src=$([ "$PUBLISH" = true ] && echo dist || echo live)
+          echo "src=$src" >> "$GITHUB_OUTPUT"
+          # Every market file of one scrape carries the same generated_at and scraper.
+          checked_at=$(jq -r .generated_at dist/*/capsules.json | sort | tail -n 1)
+          scraper=$(jq -r .scraper dist/*/capsules.json | sort | tail -n 1)
+          if [ "$CHANGED" = true ]; then
+            changed_at=$checked_at
+          else
+            # Unchanged, even when forced: keep the live date. Before the first status.json,
+            # the newest live file is the best record of the last change.
+            changed_at=$(jq -r '.changed_at // empty' live-status.json 2> /dev/null || true)
+            if [ -z "$changed_at" ]; then
+              changed_at=$(jq -r .generated_at live/*/capsules.json | sort | tail -n 1)
+            fi
+          fi
+          jq -n --arg checked_at "$checked_at" --arg changed_at "$changed_at" \
+            --arg scraper "$scraper" \
+            '{checked_at: $checked_at, changed_at: $changed_at, scraper: $scraper}' \
+            > "$src/status.json"
+          cat "$src/status.json"
       - name: Build the site
-        if: steps.diff.outputs.publish == 'true'
-        run: uv run capsule-caffeine site dist -o site
-      - if: steps.diff.outputs.publish == 'true'
-        uses: actions/upload-pages-artifact@v5
+        env:
+          SRC: ${{ steps.status.outputs.src }}
+        run: |
+          uv run capsule-caffeine site "$SRC" -o site
+          # Code released before status.json reads only the capsules.json files, so copy it
+          # here too. Newer code has already copied this same file.
+          cp "$SRC/status.json" site/status.json
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - if: steps.release.outputs.snapshot == 'true'
@@ -157,7 +200,8 @@ jobs:
     name: deploy to Pages
     needs: build
     timeout-minutes: 10
-    if: needs.build.outputs.publish == 'true'
+    # Every successful build deploys: unpublished data only refreshes status.json, since the
+    # rest of the site is rebuilt from the live files.
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -173,12 +217,13 @@ jobs:
     name: publish the dated data release
     needs: [build, deploy]
     timeout-minutes: 10
-    # Deploy is skipped when the live site is already current, which is the case this job
-    # exists to catch up on, so a skipped deploy must not skip the release. A failed one must.
+    # When the live site is already current, which is the case this job exists to catch up
+    # on, the deploy only refreshes status.json, so its failure must not skip the release. A
+    # failed deploy of published data must.
     if: >-
       !cancelled() && needs.build.result == 'success'
       && needs.build.outputs.snapshot == 'true'
-      && (needs.deploy.result == 'success' || needs.deploy.result == 'skipped')
+      && (needs.deploy.result == 'success' || needs.build.outputs.publish != 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
