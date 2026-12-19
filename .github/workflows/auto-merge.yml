@@ -3,7 +3,7 @@ name: auto-merge
 # Dependabot's patch and minor bumps merge themselves once every required check
 # passes; majors wait for review. See atdr/github-boilerplate's STANDARDS.md.
 on:
-  pull_request_target:
+  pull_request:
 
 permissions: {}
 
