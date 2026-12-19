@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from itertools import pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import requests
 
@@ -54,8 +54,11 @@ CAFFEINE_MG = re.compile(rf"{CAFFEINE_ANCHOR}{NUMBER}\s?mg", re.IGNORECASE)
 # gram figure per serving is read as mg: 4 g of caffeine is not a plausible reading, and a
 # figure with more digits is left unread rather than guessed at.
 CAFFEINE_GRAM_TYPO = re.compile(
-    rf"{CAFFEINE_ANCHOR}(\d)\s?g\s*/\s*\d+(?:\.\d+)?\s?ml", re.IGNORECASE
+    rf"{CAFFEINE_ANCHOR}(\d)\s?g(?=\s*/\s*\d+(?:\.\d+)?\s?ml)", re.IGNORECASE
 )
+# tw states the volume the figure is for straight after it: "115mg/80ml", "56mg / 110ml".
+# It is read only there, so a volume elsewhere on the page is never taken for the serving.
+SERVING_ML = re.compile(rf"\s*/\s*{NUMBER}\s?ml\b", re.IGNORECASE)
 # Product page images are 2000px; the image server resizes them on request.
 FALLBACK_IMAGE_WIDTH = 200
 ZERO_WIDTH = re.compile(r"[\u200b-\u200d\ufeff]")
@@ -86,6 +89,20 @@ class Pod:
     # The date of the first build that could not read the pod's product page, although the
     # listing still names it: its figure is from an earlier build (see carry.py).
     stale_since: str | None = None
+    # The volume the caffeine figure is stated for, when the page gives one (tw: "115mg/80ml").
+    serving_ml: int | None = None
+    # Nespresso's intensity rating; None for a pod the site does not rate (see parse_intensity).
+    intensity: int | None = None
+
+
+class Reading(NamedTuple):
+    """What a product page says about its caffeine."""
+
+    caffeine_mg: int | None = None
+    # (low, high) when the page gives a range; caffeine_mg is then its midpoint.
+    caffeine_range_mg: tuple[float, float] | None = None
+    # The volume the figure is for, read only from the same statement as the figure.
+    serving_ml: int | None = None
 
 
 @dataclass
@@ -148,8 +165,9 @@ def _number(text: str) -> float:
     return int(value) if value.is_integer() else value
 
 
-def parse_caffeine(product: dict) -> tuple[int | None, tuple[float, float] | None]:
-    """(caffeine in mg, (low, high) when the page gives a range) from the ingredients text.
+def parse_caffeine(product: dict) -> Reading:
+    """Caffeine in mg, the (low, high) range when the page gives one, and the volume the
+    figure is stated for, from the ingredients text.
 
     For a range the single value is its midpoint.
     """
@@ -158,17 +176,32 @@ def parse_caffeine(product: dict) -> tuple[int | None, tuple[float, float] | Non
     for pattern in (CAFFEINE_RANGE, CAFFEINE_MG, CAFFEINE_GRAM_TYPO):
         for statement in statements:
             if match := pattern.search(statement):
+                serving = SERVING_ML.match(statement, match.end())
+                serving_ml = _round(float(serving.group(1))) if serving else None
                 if pattern is CAFFEINE_RANGE:
-                    return _range(match)
-                return _round(float(match.group(1))), None
+                    return Reading(*_range(match), serving_ml)
+                return Reading(_round(float(match.group(1))), None, serving_ml)
     for before, section in pairwise(sections):
         if (
             _section_type(before) == "DESCRIPTION"
             and MADE_IN.match(before.get("text", ""))
             and (match := RANGE_SECTION.fullmatch(section.get("text", "")))
         ):
-            return _range(match)
-    return None, None
+            return Reading(*_range(match))
+    return Reading()
+
+
+def parse_intensity(product: dict) -> int | None:
+    """The product's intensity rating, or None when it has none.
+
+    The site gives every product an integer, and 0 for those it does not rate: flavoured and
+    milk recipe pods, functional ones such as Ginseng Delight, and Starbucks pods, which use
+    their own scale. 0 is therefore no rating rather than the mildest coffee.
+    """
+    value = product.get("intensity")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
 
 
 def _caffeine_statements(texts: list[str]) -> Iterator[str]:
@@ -203,14 +236,16 @@ def scrape_pod(session: requests.Session, item: dict) -> Pod:
     page = fetch_embedded_json(session, page_url, PRODUCT_SELECTOR)
     with naming_url(page_url):
         product = page["configuration"]["eCommerceData"]["product"]
-        caffeine_mg, caffeine_range_mg = parse_caffeine(product)
+        reading = parse_caffeine(product)
         pod = Pod(
             name=tidy_name(product["name"]),
             id=item["internationalId"],
-            caffeine_mg=caffeine_mg,
+            caffeine_mg=reading.caffeine_mg,
             image_url=image_url(item, product),
             page_url=page_url,
-            caffeine_range_mg=caffeine_range_mg,
+            caffeine_range_mg=reading.caffeine_range_mg,
+            serving_ml=reading.serving_ml,
+            intensity=parse_intensity(product),
         )
     if pod.caffeine_mg is None:
         log.warning(

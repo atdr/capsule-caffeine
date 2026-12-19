@@ -6,6 +6,7 @@ from capsule_caffeine.scrape import (
     DOMAIN,
     PRODUCT_SELECTOR,
     parse_caffeine,
+    parse_intensity,
     range_categories,
     scrape_line,
     scrape_pod,
@@ -85,7 +86,48 @@ def test_extract_embedded_json_raises_when_the_component_is_missing():
     ],
 )
 def test_parse_caffeine(texts, expected):
-    assert parse_caffeine({"ingredients": [{"text": t} for t in texts]}) == expected
+    reading = parse_caffeine({"ingredients": [{"text": t} for t in texts]})
+    assert (reading.caffeine_mg, reading.caffeine_range_mg) == expected
+
+
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [
+        # The tw wordings: with and without spaces round the slash, and the 4g typo.
+        (["Per serving of Caffeine is 115mg/80ml"], 80),
+        (["Per serving of Caffeine is 56mg / 110ml"], 110),
+        (["Per capsule of Caffine is 2mg/40ml"], 40),
+        (["70g (7g*10 capsule)<br>Per serving of caffeine is 4g/40ml"], 40),
+        (["Per serving of Caffeine is 95mg"], None),
+        # sg gives a cup, not a volume.
+        (["CAFFEINE", "120 – 300mg per cup"], None),
+        (["CAFFEINE", "60mg / 40ml"], 40),
+        # Only a volume straight after the figure that was read counts.
+        (["Per serving of caffeine is 80mg, a 40ml cup"], None),
+        (["NET WEIGHT 7g/40ml", "Per serving of caffeine is 80mg"], None),
+        (["Per serving of caffeine is 80mg/40ml"], 40),
+        # No figure, so no volume either.
+        (["Per serving of caffeine is 40g/40ml"], None),
+    ],
+)
+def test_parse_caffeine_serving(texts, expected):
+    assert parse_caffeine({"ingredients": [{"text": t} for t in texts]}).serving_ml == expected
+
+
+@pytest.mark.parametrize(
+    ("product", "expected"),
+    [
+        ({"intensity": 8}, 8),
+        # The site gives 0 to pods it does not rate, such as flavoured ones.
+        ({"intensity": 0}, None),
+        ({}, None),
+        ({"intensity": None}, None),
+        ({"intensity": "8"}, None),
+        ({"intensity": True}, None),
+    ],
+)
+def test_parse_intensity(product, expected):
+    assert parse_intensity(product) == expected
 
 
 def typed(*sections: tuple[str, str]) -> dict:
@@ -144,7 +186,8 @@ T, D = "TITLE", "DESCRIPTION"
     ],
 )
 def test_parse_caffeine_unlabelled_range(product, expected):
-    assert parse_caffeine(product) == expected
+    reading = parse_caffeine(product)
+    assert (reading.caffeine_mg, reading.caffeine_range_mg) == expected
 
 
 def test_tidy_name():

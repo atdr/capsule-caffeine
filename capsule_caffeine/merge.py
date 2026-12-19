@@ -41,6 +41,10 @@ class MergedPod:
     unlisted_since: str | None = None
     # Follows the pod the figure is taken from: set when that figure is from an earlier build.
     stale_since: str | None = None
+    # Follows the pod the figure is taken from, so the figure and its volume stay together.
+    serving_ml: int | None = None
+    # From the earliest market that rates the pod.
+    intensity: int | None = None
     ranges: list[str] = field(default_factory=list)
     available_in: list[str] = field(default_factory=list)
 
@@ -83,6 +87,8 @@ class LinePods:
                 pod.caffeine_range_mg,
                 pod.unlisted_since,
                 pod.stale_since,
+                pod.serving_ml,
+                pod.intensity,
             )
             self.entries.append(entry)
         self.by_market_id[locale, pod.id] = entry
@@ -171,7 +177,9 @@ def merge_markets(
 ) -> dict:
     """Merge {locale: {line: [Range]}}; earlier locales win names and links.
 
-    Caffeine comes from the earliest market with a specific figure, else the earliest band.
+    Caffeine comes from the earliest market with a specific figure, else the earliest band,
+    and the serving volume from the same pod as the figure. Intensity comes from the earliest
+    market that rates the pod.
     """
     range_map = load_range_map() if range_map is None else range_map
     ambiguous = ambiguous_bases(markets)
@@ -184,6 +192,8 @@ def merge_markets(
                 for pod in range_.pods:
                     entry = line_pods.add(locale, pod)
                     entry.unlisted_since = unlisted_since(entry, pod)
+                    if entry.intensity is None:
+                        entry.intensity = pod.intensity
                     if locale not in entry.available_in:
                         entry.available_in.append(locale)
                     if shared_range and shared_range not in entry.ranges:
@@ -203,6 +213,7 @@ def merge_markets(
                         entry.caffeine_mg = pod.caffeine_mg
                         entry.caffeine_range_mg = pod.caffeine_range_mg
                         entry.stale_since = pod.stale_since
+                        entry.serving_ml = pod.serving_ml
 
     lines: dict[str, dict] = {}
     for line, line_pods in merged.items():
@@ -218,6 +229,10 @@ def merge_markets(
                 }
                 if entry.caffeine_range_mg:
                     pod_entry["caffeine_range_mg"] = list(entry.caffeine_range_mg)
+                if entry.serving_ml:
+                    pod_entry["serving_ml"] = entry.serving_ml
+                if entry.intensity:
+                    pod_entry["intensity"] = entry.intensity
                 if entry.unlisted_since:
                     pod_entry["unlisted_since"] = entry.unlisted_since
                 if entry.stale_since:

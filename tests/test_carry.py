@@ -70,6 +70,8 @@ def test_entry_pod_round_trips_a_market_entry():
         assert pod_entry(entry_pod("Pod", found)) == found
     marked = entry("7001.80", unlisted_since="2026-11-16")
     assert pod_entry(entry_pod("Pod", marked)) == marked
+    detailed = {**entry("7001.80", 120), "serving_ml": 25, "intensity": 10}
+    assert pod_entry(entry_pod("Pod", detailed)) == detailed
 
 
 def test_previous_build_finds_a_pod_by_id_page_or_name():
