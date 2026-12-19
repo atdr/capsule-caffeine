@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.2.1](https://github.com/atdr/capsule-caffeine/compare/v2.2.0...v2.2.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **shortcut:** report a missing market, not an outdated Shortcut ([#71](https://github.com/atdr/capsule-caffeine/issues/71)) ([088dae3](https://github.com/atdr/capsule-caffeine/commit/088dae3aaf10742c19283ca6dc04d43fb4d2b129))
+
+
+### Documentation
+
+* say ranges.json classifies new ranges rather than allowing them ([#84](https://github.com/atdr/capsule-caffeine/issues/84)) ([05a9eed](https://github.com/atdr/capsule-caffeine/commit/05a9eed11a654e27e62bb489ea8b213ea82f7f6c))
+
 ## [2.2.0](https://github.com/atdr/capsule-caffeine/compare/v2.1.4...v2.2.0) (2026-11-29)
 
 
