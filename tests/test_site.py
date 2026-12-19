@@ -22,7 +22,12 @@ def test_site_builds_from_a_build(original_tw, tmp_path):
     assert 'href="tw/"' in (site / "index.html").read_text()
     html = (site / "tw" / "index.html").read_text()
     assert "<caption>Original</caption>" in html
-    assert '>Ristretto</a></td><td class="mg">120 mg</td>' in html
+    assert (
+        '>Ristretto</a></td><td class="mg">120 mg</td><td class="mg">25 ml</td>'
+        '<td class="mg">10</td></tr>'
+    ) in html
+    # Arpeggio has neither, so both cells are empty.
+    assert '<td class="mg"></td><td class="mg"></td></tr>' in html
     assert "(7 to 80.5)" in html
     assert "not affiliated" in html
     assert "<img" not in html
