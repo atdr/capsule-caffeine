@@ -78,5 +78,7 @@ CI runs the lint and test commands through atdr/github-boilerplate's
   newest code release. Never make a data release the latest one.
 - Scraped data is a build output and is never committed (`dist/` and `site/` are
   ignored).
-- New range slugs from the site appear as warnings and need adding to
-  `ranges.json`.
+- `ranges.json` is not a whitelist: every range the site lists is published
+  under the site's name. A new range slug appears as a warning until it is
+  classified there, as a shared name for the merged file or as `null` for a
+  promotion to hide.
