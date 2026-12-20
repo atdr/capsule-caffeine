@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
 
-# Scoped per job: each needs something different, and none needs it all.
+# Scoped per job: each needs something different, and none needs it all. The
+# job that builds the Shortcut must not hold a writable contents token.
 permissions: {}
 
 # Queued, never cancelled: a release stopped halfway can leave a tag without
@@ -48,16 +49,17 @@ jobs:
         run: gh workflow run data.yml --ref "${{ github.event.repository.default_branch }}" -f force=true
 
   # Unsigned: signing needs a Mac logged into iCloud, which runners never are.
+  #
+  # Builds in its own job, so uv and everything it installs never run where a
+  # writable contents token is reachable.
   shortcut:
-    name: attach the unsigned Shortcut
+    name: build the unsigned Shortcut
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.release-please.outputs.tag_name }}
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,6 +68,27 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
       - run: uv run capsule-caffeine shortcut -o "Nespresso-Log-unsigned.shortcut"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shortcut
+          path: Nespresso-Log-unsigned.shortcut
+          if-no-files-found: error
+
+  # Installs and builds nothing: it attaches the file the shortcut job made,
+  # exactly as it was uploaded. No checkout either, so gh is told the repo.
+  attach:
+    name: attach the unsigned Shortcut
+    needs: [release-please, shortcut]
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: shortcut
       - env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: gh release upload "$TAG" Nespresso-Log-unsigned.shortcut --clobber
