@@ -43,7 +43,9 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           for result in $RESULTS; do
+            # Anything else fails, such as the `abandoned` of a job that never got a runner.
             case "$result" in
-              failure|cancelled) echo "::error::a required job finished as $result"; exit 1 ;;
+              success|skipped) ;;
+              *) echo "::error::a required job finished as $result"; exit 1 ;;
             esac
           done
