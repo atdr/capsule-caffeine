@@ -32,6 +32,8 @@ updates:
   # Major-tag pins (@v7) absorb minor and patch releases on their own but never
   # cross a major; this surfaces new majors as PRs. It also bumps the
   # atdr/github-boilerplate reusable workflows, which are pinned to exact tags.
+  # The SHA pins absorb nothing: every release of those actions arrives here, and
+  # the PR moves the SHA and its version comment.
   - package-ecosystem: github-actions
     directory: /
     schedule:
