@@ -55,3 +55,22 @@ updates:
       github-boilerplate:
         patterns:
           - 'atdr/github-boilerplate*'
+  # The mdformat pins in .pre-commit-config.yaml: the hook's `rev`, which
+  # Dependabot names after the repo URL, and its plugins. CI installs its own
+  # copies from the atdr/github-boilerplate release that checks.yml pins, so the
+  # two can differ until the next release arrives. The other hooks are left out:
+  # ruff's `rev` has to equal the pin in pyproject.toml.
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    cooldown:
+      default-days: 3
+    allow:
+      - dependency-name: '*mdformat*'
+    groups:
+      mdformat:
+        patterns:
+          - '*mdformat*'
