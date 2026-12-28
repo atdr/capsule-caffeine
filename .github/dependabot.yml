@@ -65,7 +65,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: chore(deps)
+      prefix: chore(deps-dev)
     cooldown:
       default-days: 3
     allow:
