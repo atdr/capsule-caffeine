@@ -27,7 +27,7 @@ repos:
       - id: mdformat
         additional_dependencies:
           - mdformat-gfm==1.0.0
-          - mdformat-frontmatter==2.1.2
+          - mdformat-frontmatter==2.3.0
   # The local half of conventional.yml's commit check, without Node. The type
   # list must match conventional.yml; the conventions check enforces that.
   - repo: https://github.com/compilerla/conventional-pre-commit
